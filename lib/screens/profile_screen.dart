@@ -5,6 +5,43 @@ import 'auth_screen.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  void _showChangePasswordDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Зміна пароля'),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CustomField(label: 'Поточний пароль', icon: Icons.lock_outline, isPassword: true),
+            CustomField(label: 'Новий пароль', icon: Icons.lock_reset, isPassword: true),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Інструкції для скидання надіслано на email!')),
+              );
+            },
+            child: const Text('Забули пароль?'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Пароль успішно змінено!')),
+              );
+            },
+            child: const Text('Зберегти'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -18,7 +55,7 @@ class ProfileScreen extends StatelessWidget {
                 const CircleAvatar(
                   radius: 50,
                   backgroundColor: Color(0xFFD6EAD2),
-                  child: Text('О', style: TextStyle(fontSize: 32, color: Color(0xFF235D27), fontWeight: FontWeight.bold)),
+                  child: Text('ОK', style: TextStyle(fontSize: 32, color: Color(0xFF235D27), fontWeight: FontWeight.bold)),
                 ),
                 Positioned(
                   bottom: 0,
@@ -44,16 +81,27 @@ class ProfileScreen extends StatelessWidget {
           const Center(child: Text('olena3458@gmail.com', style: TextStyle(color: Colors.grey))),
           const SizedBox(height: 28),
 
-          const Text('Особисті дані (FR7)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const Text('Особисті дані', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 8),
           const CustomField(label: "Ім'я", icon: Icons.person_outline),
           const SizedBox(height: 12),
 
-          const Text('Зміна пароля', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const Text('Безпека', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 8),
-          const CustomField(label: "Поточний пароль", icon: Icons.lock_outline, isPassword: true),
-          const CustomField(label: "Новий пароль", icon: Icons.lock_reset, isPassword: true),
-          const SizedBox(height: 16),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: ListTile(
+              leading: const Icon(Icons.security, color: Colors.black54),
+              title: const Text('Змінити пароль'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showChangePasswordDialog(context),
+            ),
+          ),
+          const SizedBox(height: 24),
 
           ElevatedButton(
             onPressed: () {
