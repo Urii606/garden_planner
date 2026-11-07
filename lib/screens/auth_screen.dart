@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/widgets/custom_field.dart';
+import '../core/widgets/forgot_password_dialog.dart';
 import 'main_navigation_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -11,38 +12,6 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   bool isLogin = true;
-
-  void _showForgotPasswordDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Відновлення пароля'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Введіть ваш Email для отримання інструкції з відновлення пароля:'),
-            SizedBox(height: 12),
-            CustomField(label: 'Email', icon: Icons.email_outlined),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Скасувати'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Інструкції надіслано на пошту!')),
-              );
-            },
-            child: const Text('Надіслати'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +37,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: _showForgotPasswordDialog,
+                    onPressed: () => ForgotPasswordDialog.show(context),
                     child: const Text('Забули пароль?'),
                   ),
                 ),

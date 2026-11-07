@@ -1,41 +1,87 @@
 import 'package:flutter/material.dart';
 import '../core/widgets/custom_field.dart';
+import '../core/widgets/forgot_password_dialog.dart';
 import 'auth_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  void _showChangePasswordDialog(BuildContext context) {
+  void _showChangePasswordSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+          left: 16,
+          right: 16,
+          top: 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Зміна пароля',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            const CustomField(label: 'Поточний пароль', icon: Icons.lock_outline, isPassword: true),
+            const CustomField(label: 'Новий пароль', icon: Icons.lock_reset, isPassword: true),
+            const CustomField(label: 'Підтвердіть новий пароль', icon: Icons.check_circle_outline, isPassword: true),
+            
+            // Кнопка відновлення якщо забув поточний пароль
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () {
+                  Navigator.pop(context); // Закриваємо нижню шторку
+                  ForgotPasswordDialog.show(context); // Відкриваємо спільний діалог
+                },
+                child: const Text('Забули пароль?'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Пароль успішно змінено')),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+              ),
+              child: const Text('Зберегти новий пароль'),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _logout(BuildContext context) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Зміна пароля'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CustomField(label: 'Поточний пароль', icon: Icons.lock_outline, isPassword: true),
-            CustomField(label: 'Новий пароль', icon: Icons.lock_reset, isPassword: true),
-          ],
-        ),
-        actionsAlignment: MainAxisAlignment.spaceBetween,
+        title: const Text('Вихід'),
+        content: const Text('Ви дійсно хочете вийти з акаунту?'),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Інструкції для скидання надіслано на email!')),
-              );
-            },
-            child: const Text('Забули пароль?'),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Скасувати'),
           ),
-          ElevatedButton(
+          TextButton(
             onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Пароль успішно змінено!')),
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const AuthScreen()),
+                (route) => false,
               );
             },
-            child: const Text('Зберегти'),
+            child: const Text('Вийти', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -45,88 +91,34 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Мій профіль'), centerTitle: true),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Center(
-            child: Stack(
-              children: [
-                const CircleAvatar(
-                  radius: 50,
-                  backgroundColor: Color(0xFFD6EAD2),
-                  child: Text('ОK', style: TextStyle(fontSize: 32, color: Color(0xFF235D27), fontWeight: FontWeight.bold)),
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: CircleAvatar(
-                    radius: 18,
-                    backgroundColor: Colors.green.shade700,
-                    child: IconButton(
-                      icon: const Icon(Icons.camera_alt, size: 18, color: Colors.white),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Оновлення фото профілю')),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
+      appBar: AppBar(title: const Text('Профіль')),
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            const CircleAvatar(
+              radius: 40,
+              child: Icon(Icons.person, size: 40),
             ),
-          ),
-          const SizedBox(height: 16),
-          const Center(child: Text('Олена', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
-          const Center(child: Text('olena3458@gmail.com', style: TextStyle(color: Colors.grey))),
-          const SizedBox(height: 28),
-
-          const Text('Особисті дані', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 8),
-          const CustomField(label: "Ім'я", icon: Icons.person_outline),
-          const SizedBox(height: 12),
-
-          const Text('Безпека', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 8),
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: Colors.grey.shade300),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ListTile(
-              leading: const Icon(Icons.security, color: Colors.black54),
+            const SizedBox(height: 16),
+            const Text('Олена', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const Text('olena3458@gmail.com', style: TextStyle(color: Colors.grey)),
+            const SizedBox(height: 40),
+            
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
               title: const Text('Змінити пароль'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => _showChangePasswordDialog(context),
+              onTap: () => _showChangePasswordSheet(context),
             ),
-          ),
-          const SizedBox(height: 24),
-
-          ElevatedButton(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Дані профілю збережено!')),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-              backgroundColor: Colors.green.shade700,
-              foregroundColor: Colors.white,
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout, color: Colors.red),
+              title: const Text('Вийти з акаунту', style: TextStyle(color: Colors.red)),
+              onTap: () => _logout(context),
             ),
-            child: const Text('Зберегти зміни'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const AuthScreen()),
-            ),
-            icon: const Icon(Icons.logout, color: Colors.red),
-            label: const Text('Вийти з акаунту', style: TextStyle(color: Colors.red)),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
