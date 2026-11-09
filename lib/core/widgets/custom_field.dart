@@ -6,6 +6,8 @@ class CustomField extends StatelessWidget {
   final IconData? trailing;
   final bool isPassword;
   final int maxLines;
+  final TextEditingController? controller; 
+  final String? Function(String?)? validator;
 
   const CustomField({
     super.key,
@@ -14,6 +16,8 @@ class CustomField extends StatelessWidget {
     this.trailing,
     this.isPassword = false,
     this.maxLines = 1,
+    this.controller,
+    this.validator,
   });
 
   @override
@@ -21,6 +25,8 @@ class CustomField extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: TextFormField(
+        controller: controller, 
+        validator: validator, 
         obscureText: isPassword,
         maxLines: maxLines,
         decoration: InputDecoration(
