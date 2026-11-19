@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../core/repositories/auth_repository.dart';
+import 'package:provider/provider.dart';
+
+import '../core/providers/auth_state.dart';
 import '../core/widgets/custom_field.dart';
 import '../core/widgets/forgot_password_dialog.dart';
 import 'auth_screen.dart';
@@ -13,7 +15,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final _authRepo = AuthRepository();
+  AuthState get _authRepo => context.read<AuthState>();
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
 
@@ -90,7 +92,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Future<void> applyPhoto(String url) async {
             if (!url.startsWith('https://')) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Посилання має починатися з https://')),
+                const SnackBar(
+                  content: Text('Посилання має починатися з https://'),
+                ),
               );
               return;
             }
@@ -111,7 +115,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 );
               }
             } finally {
-              if (context.mounted) setDialogState(() => isUpdatingPhoto = false);
+              if (context.mounted)
+                setDialogState(() => isUpdatingPhoto = false);
             }
           }
 
@@ -129,7 +134,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ? NetworkImage(previewUrl)
                         : null,
                     child: !previewUrl.startsWith('https://')
-                        ? const Icon(Icons.person, size: 40, color: Color(0xFF235D27))
+                        ? const Icon(
+                            Icons.person,
+                            size: 40,
+                            color: Color(0xFF235D27),
+                          )
                         : null,
                   ),
                   const SizedBox(height: 16),
@@ -178,18 +187,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    onChanged: (val) => setDialogState(() => previewUrl = val.trim()),
+                    onChanged: (val) =>
+                        setDialogState(() => previewUrl = val.trim()),
                   ),
                 ],
               ),
             ),
             actions: [
               TextButton(
-                onPressed: isUpdatingPhoto ? null : () => Navigator.pop(dialogContext),
+                onPressed: isUpdatingPhoto
+                    ? null
+                    : () => Navigator.pop(dialogContext),
                 child: const Text('Скасувати'),
               ),
               ElevatedButton(
-                onPressed: isUpdatingPhoto ? null : () => applyPhoto(urlController.text),
+                onPressed: isUpdatingPhoto
+                    ? null
+                    : () => applyPhoto(urlController.text),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2E7D32),
                   foregroundColor: Colors.white,
@@ -198,7 +212,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Text('Обрати'),
               ),
@@ -259,7 +276,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               } else {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.message ?? 'Не вдалося змінити пароль')),
+                    SnackBar(
+                      content: Text(e.message ?? 'Не вдалося змінити пароль'),
+                    ),
                   );
                 }
               }
@@ -302,8 +321,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.check_circle_outline,
                     isPassword: true,
                     validator: (val) {
-                      if (val == null || val.isEmpty) return 'Підтвердіть пароль';
-                      if (val != newPasswordController.text) return 'Паролі не збігаються';
+                      if (val == null || val.isEmpty)
+                        return 'Підтвердіть пароль';
+                      if (val != newPasswordController.text)
+                        return 'Паролі не збігаються';
                       return null;
                     },
                   ),
@@ -373,8 +394,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = _authRepo.currentUser;
-    final displayName = (user?.displayName != null && user!.displayName!.isNotEmpty)
+    final user = context.watch<AuthState>().currentUser;
+    final displayName =
+        (user?.displayName != null && user!.displayName!.isNotEmpty)
         ? user.displayName!
         : 'Користувач';
     final photoUrl = user?.photoURL;
@@ -406,7 +428,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       CircleAvatar(
                         radius: 48,
                         backgroundColor: const Color(0xFFD6EAD2),
-                        backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
+                        backgroundImage:
+                            (photoUrl != null && photoUrl.isNotEmpty)
                             ? NetworkImage(photoUrl)
                             : null,
                         child: (photoUrl == null || photoUrl.isEmpty)
@@ -476,7 +499,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     val == null || val.trim().isEmpty ? "Введіть ім'я" : null,
                 decoration: InputDecoration(
                   hintText: "Ім'я",
-                  prefixIcon: const Icon(Icons.person_outline, color: Colors.black54),
+                  prefixIcon: const Icon(
+                    Icons.person_outline,
+                    color: Colors.black54,
+                  ),
                   filled: true,
                   fillColor: Colors.white.withValues(alpha: 0.6),
                   contentPadding: const EdgeInsets.symmetric(vertical: 16),
@@ -490,7 +516,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: Color(0xFF2E7D32), width: 1.5),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF2E7D32),
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -521,7 +550,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Expanded(
                           child: Text(
                             'Змінити пароль',
-                            style: TextStyle(fontSize: 15, color: Colors.black87),
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: Colors.black87,
+                            ),
                           ),
                         ),
                         Icon(Icons.chevron_right, color: Colors.black54),
@@ -555,7 +587,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       )
                     : const Text(
                         'Зберегти зміни',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
               ),
               const SizedBox(height: 12),
@@ -563,7 +598,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               // Кнопка "Вийти з акаунту"
               OutlinedButton.icon(
                 onPressed: () => _logout(context),
-                icon: const Icon(Icons.logout, color: Color(0xFFD32F2F), size: 20),
+                icon: const Icon(
+                  Icons.logout,
+                  color: Color(0xFFD32F2F),
+                  size: 20,
+                ),
                 label: const Text(
                   'Вийти з акаунту',
                   style: TextStyle(

@@ -1,33 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+
 import 'firebase_options.dart';
 import 'screens/auth_screen.dart';
 
+import 'package:provider/provider.dart';
+
+import 'core/providers/auth_state.dart';
+import 'core/providers/garden_state.dart';
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthState()),
+        ChangeNotifierProvider(create: (_) => GardenState()),
+      ],
+      child: const GardenPlannerApp(),
+    ),
   );
-  runApp(const GardenPlannerApp());
 }
 
 class GardenPlannerApp extends StatelessWidget {
   const GardenPlannerApp({super.key});
 
-  
   static FirebaseAnalytics analytics = FirebaseAnalytics.instance;
-  static FirebaseAnalyticsObserver observer = FirebaseAnalyticsObserver(analytics: analytics);
+  static FirebaseAnalyticsObserver observer = FirebaseAnalyticsObserver(
+    analytics: analytics,
+  );
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Garden Planner',
       debugShowCheckedModeBanner: false,
-      navigatorObservers: [observer], 
+      navigatorObservers: [observer],
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2E7D32), 
+          seedColor: const Color(0xFF2E7D32),
           primary: const Color(0xFF2E7D32),
         ),
         useMaterial3: true,
