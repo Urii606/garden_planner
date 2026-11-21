@@ -1,92 +1,77 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/garden_task.dart';
 import '../providers/garden_state.dart';
+import 'record_forms.dart';
 
 class TaskActions extends StatelessWidget {
   const TaskActions({super.key, required this.task});
-  final Map<String, dynamic> task;
-
-  Future<void> _edit(BuildContext context) async {
-    final title = TextEditingController(text: task['title'] as String? ?? '');
-    final place = TextEditingController(text: task['place'] as String? ?? '');
-    final deadline = TextEditingController(
-      text: task['deadline'] as String? ?? '',
+  final GardenTask task;
+  @override
+  Widget build(BuildContext context) {
+    final garden = context.watch<GardenState>();
+    return PopupMenuButton<String>(
+      enabled: !garden.isBusy,
+      onSelected: (value) {
+        if (value == 'edit') {
+          showTaskForm(context, task: task);
+        } else {
+          performGardenAction(
+            context,
+            () => garden.removeTask(task.id),
+            success: 'Завдання видалено',
+          );
+        }
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'edit', child: Text('Редагувати')),
+        PopupMenuItem(value: 'delete', child: Text('Видалити')),
+      ],
     );
-    final garden = context.read<GardenState>();
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Редагувати завдання'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: title,
-                  decoration: const InputDecoration(
-                    labelText: 'Назва завдання',
-                  ),
-                ),
-                TextField(
-                  controller: place,
-                  decoration: const InputDecoration(
-                    labelText: 'Рослина та ділянка',
-                  ),
-                ),
-                TextField(
-                  controller: deadline,
-                  decoration: const InputDecoration(
-                    labelText: 'Дата виконання',
-                  ),
-                ),
-              ],
-            ),
+  }
+}
+
+class GardenTaskTile extends StatelessWidget {
+  const GardenTaskTile({super.key, required this.task});
+  final GardenTask task;
+  @override
+  Widget build(BuildContext context) {
+    final garden = context.watch<GardenState>();
+    final icon = switch (task.type) {
+      'Полив' => Icons.water_drop,
+      'Обрізка' => Icons.content_cut,
+      _ => Icons.eco,
+    };
+    return Card(
+      child: ListTile(
+        leading: Icon(icon, color: Colors.green),
+        title: Text(
+          task.title,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            decoration: task.done ? TextDecoration.lineThrough : null,
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Скасувати'),
+        ),
+        subtitle: Text(
+          '${garden.taskPlace(task)}\n${formatGardenDate(task.dueAt)}${task.dueAt == null && task.legacyData?['deadline'] != null ? ' (${task.legacyData!['deadline']})' : ''}',
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(
+              value: task.done,
+              onChanged: garden.isBusy
+                  ? null
+                  : (value) => performGardenAction(
+                      context,
+                      () => garden.toggleTask(task, value == true),
+                    ),
             ),
-            TextButton(
-              onPressed: () {
-                if (title.text.trim().isEmpty) return;
-                garden.updateTask(task, {
-                  'title': title.text.trim(),
-                  'place': place.text.trim(),
-                  'deadline': deadline.text.trim(),
-                });
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Зберегти'),
-            ),
+            TaskActions(task: task),
           ],
         ),
-      );
-    } finally {
-      title.dispose();
-      place.dispose();
-      deadline.dispose();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    onSelected: (value) {
-      if (value == 'edit') {
-        _edit(context);
-      }
-      if (value == 'delete') {
-        context.read<GardenState>().removeTask(task);
-      }
-    },
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: 'edit', child: Text('Редагувати')),
-      PopupMenuItem(
-        value: 'delete',
-        child: Text('Видалити', style: TextStyle(color: Colors.red)),
       ),
-    ],
-  );
+    );
+  }
 }

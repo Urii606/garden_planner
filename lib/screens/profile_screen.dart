@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../core/providers/auth_state.dart';
 import '../core/widgets/custom_field.dart';
 import '../core/widgets/forgot_password_dialog.dart';
-import 'auth_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -101,7 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             setDialogState(() => isUpdatingPhoto = true);
             try {
               await _authRepo.updatePhotoURL(url.trim());
-              if (mounted) {
+              if (mounted && dialogContext.mounted) {
                 setState(() {});
                 Navigator.pop(dialogContext);
                 ScaffoldMessenger.of(this.context).showSnackBar(
@@ -115,8 +114,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 );
               }
             } finally {
-              if (context.mounted)
+              if (context.mounted) {
                 setDialogState(() => isUpdatingPhoto = false);
+              }
             }
           }
 
@@ -265,13 +265,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   );
                   await _authRepo.signOut();
-                  if (context.mounted) {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(builder: (_) => const AuthScreen()),
-                      (route) => false,
-                    );
-                  }
                 }
               } else {
                 if (context.mounted) {
@@ -321,10 +314,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.check_circle_outline,
                     isPassword: true,
                     validator: (val) {
-                      if (val == null || val.isEmpty)
+                      if (val == null || val.isEmpty) {
                         return 'Підтвердіть пароль';
-                      if (val != newPasswordController.text)
+                      }
+                      if (val != newPasswordController.text) {
                         return 'Паролі не збігаються';
+                      }
                       return null;
                     },
                   ),
@@ -376,13 +371,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextButton(
             onPressed: () async {
               Navigator.pop(dialogContext);
-              await _authRepo.signOut();
-              if (context.mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AuthScreen()),
-                  (route) => false,
-                );
+              try {
+                await _authRepo.signOut();
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Не вдалося вийти: $error')),
+                  );
+                }
               }
             },
             child: const Text('Вийти', style: TextStyle(color: Colors.red)),

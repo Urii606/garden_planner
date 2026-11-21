@@ -1,45 +1,65 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 
 import '../core/providers/garden_state.dart';
 import '../core/providers/auth_state.dart';
+import '../core/widgets/garden_status.dart';
+import '../core/widgets/record_forms.dart';
 import '../core/widgets/task_actions.dart';
 import 'plot_details_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
-
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final Timer _clock;
+  DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
+  DateTime _today = DateUtils.dateOnly(DateTime.now());
   @override
   void initState() {
     super.initState();
-    // Логуємо відкриття екрана в Analytics[cite: 7]
     FirebaseAnalytics.instance.logScreenView(screenName: 'HomeScreen');
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      final now = DateUtils.dateOnly(DateTime.now());
+      if (now != _today) {
+        setState(() {
+          if (_selectedDay == _today) _selectedDay = now;
+          _today = now;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final garden = context.watch<GardenState>();
-    final plots = garden.plots;
-    final tasks = garden.tasks;
     final user = context.watch<AuthState>().currentUser;
-    final displayName = user?.displayName?.trim().isNotEmpty == true
-        ? user!.displayName!.trim()
+    final name = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!
         : 'Користувач';
-    final nameParts = displayName.split(RegExp(r'\s+'));
-    final initials = nameParts
+    final initials = name
+        .split(RegExp(r'\s+'))
         .take(2)
-        .map((part) => part[0])
+        .map((s) => s[0])
         .join()
         .toUpperCase();
-    final photoUrl = user?.photoURL;
+    final undated = garden.tasks.where((task) => task.dueAt == null).toList();
+    final plan = garden.migrationPlan;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -48,19 +68,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           CircleAvatar(
-            backgroundColor: const Color(0xFFD6EAD2),
-            backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                ? NetworkImage(photoUrl)
-                : null,
-            child: photoUrl == null || photoUrl.isEmpty
-                ? Text(
-                    initials,
-                    style: const TextStyle(
-                      color: Color(0xFF235D27),
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-                : null,
+            backgroundImage: user?.photoURL == null
+                ? null
+                : NetworkImage(user!.photoURL!),
+            child: user?.photoURL == null ? Text(initials) : null,
           ),
           const SizedBox(width: 16),
         ],
@@ -68,17 +79,60 @@ class _HomeScreenState extends State<HomeScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (garden.storageError != null)
-            MaterialBanner(
-              content: Text(garden.storageError!),
-              actions: [
-                TextButton(
-                  onPressed: () => garden.retrySave(),
-                  child: const Text('Повторити'),
+          const GardenStatus(),
+          if (plan != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Знайдено локальну копію: ${plan.count} записів',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const Text(
+                      'Перенести її в порожній хмарний сад? Оригінал на пристрої залишиться.',
+                    ),
+                    if (plan.warnings.isNotEmpty)
+                      ExpansionTile(
+                        title: Text(
+                          'Уточнення міграції (${plan.warnings.length})',
+                        ),
+                        children: plan.warnings
+                            .map(
+                              (warning) => Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text(warning),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton(
+                          onPressed: garden.isBusy
+                              ? null
+                              : () => performGardenAction(
+                                  context,
+                                  garden.migrateLocalData,
+                                  success: 'Локальні дані перенесено. Оригінал збережено.',
+                                ),
+                          child: const Text('Перенести'),
+                        ),
+                        TextButton(
+                          onPressed: garden.isBusy
+                              ? null
+                              : garden.dismissMigration,
+                          child: const Text('Не зараз'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          // Привітання
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -87,231 +141,140 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Сьогодні: 15 жовтня',
-                        style: TextStyle(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Привіт, $displayName 👋',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
+                Text(
+                  'Сьогодні: ${DateFormat('d MMMM yyyy', 'uk').format(_today)}',
                 ),
-                const Icon(Icons.eco, size: 40, color: Colors.green),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // БЛОК ДЛЯ ТЕСТУВАННЯ FIREBASE (Після зняття скриншотів цей блок можна видалити)
-          const Text(
-            'Мої ділянки',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 120,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: plots.length,
-              itemBuilder: (context, index) {
-                final plot = plots[index];
-                return Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  margin: const EdgeInsets.only(right: 12),
-                  shape: RoundedRectangleBorder(
-                    side: BorderSide(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PlotDetailsScreen(plot: plot),
-                      ),
-                    ),
-                    child: Container(
-                      width: 180,
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            plot['name']!,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            plot['desc']!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            '${garden.plants.where((plant) => plant['plot'] == plot['name']).fold<int>(0, (sum, plant) => sum + (int.tryParse(plant['qty'] ?? '') ?? 0))} рослин',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.green,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 24),
-          Card(
-            color: Colors.red.shade50,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: Colors.red.shade200),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12.0),
-              child: Column(
-                children: [
-                  const Text(
-                    'Тестування Firebase (для звіту ЛР4)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: () {
-                            // 1. Відправляємо подію в Analytics перед падінням[cite: 7]
-                            FirebaseAnalytics.instance.logEvent(
-                              name: 'test_crash_pressed',
-                            );
-                            // 2. Викликаємо фатальний краш додатка
-                            FirebaseCrashlytics.instance.crash();
-                          },
-                          child: const Text('Crash App'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            // Відправка нефатальної помилки без закриття додатка[cite: 8]
-                            try {
-                              throw Exception(
-                                "Тестова нефатальна помилка для Crashlytics",
-                              );
-                            } catch (error, stackTrace) {
-                              await FirebaseCrashlytics.instance.recordError(
-                                error,
-                                stackTrace,
-                                reason: 'Тестова перевірка лабораторної №4',
-                                fatal: false,
-                              );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Нефатальну помилку відправлено в Crashlytics!',
-                                    ),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                          child: const Text('Send Non-Fatal'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Завдання на сьогодні
-          const Text(
-            'Завдання на сьогодні',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ...List.generate(tasks.length, (index) {
-            final task = tasks[index];
-            final isDone = task['done'] as bool;
-            return Card(
-              elevation: 0,
-              color: isDone ? Colors.grey.shade100 : Colors.white,
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                side: BorderSide(color: Colors.grey.shade200),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    task['icon'] as IconData,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                title: Text(
-                  task['title'] as String,
-                  style: TextStyle(
-                    decoration: isDone ? TextDecoration.lineThrough : null,
+                Text(
+                  'Привіт, $name 👋',
+                  style: const TextStyle(
+                    fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                subtitle: Text(task['place'] as String),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Checkbox(
-                      value: isDone,
-                      onChanged: (val) => garden.toggleTask(task, val == true),
-                    ),
-                    TaskActions(task: task),
-                  ],
-                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('Мої ділянки', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          if (garden.plots.isEmpty && !garden.isLoading)
+            const Text('Ділянок ще немає. Додайте їх у розділі «Ділянки».'),
+          if (garden.plots.isNotEmpty)
+            SizedBox(
+              height: 135,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: garden.plots
+                    .map(
+                      (plot) => SizedBox(
+                        width: 190,
+                        child: Card(
+                          child: InkWell(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    PlotDetailsScreen(plotId: plot.id),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    plot.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(
+                                    plot.description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '${garden.plants.where((p) => p.plotId == plot.id).fold<int>(0, (sum, p) => sum + p.quantity)} рослин',
+                                    style: const TextStyle(color: Colors.green),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
               ),
-            );
-          }),
+            ),
+          const SizedBox(height: 24),
+          Text(
+            'Завдання на сьогодні',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (garden.tasksOn(_today).isEmpty && !garden.isLoading)
+            const Text('На сьогодні завдань немає.'),
+          ...garden.tasksOn(_today).map((task) => GardenTaskTile(task: task)),
+          const SizedBox(height: 24),
+          Text('Календар робіт', style: Theme.of(context).textTheme.titleLarge),
+          CalendarDatePicker(
+            initialDate: _selectedDay,
+            firstDate: DateTime(1900),
+            lastDate: DateTime(2200),
+            onDateChanged: (date) => setState(() => _selectedDay = date),
+          ),
+          Text('Роботи на ${formatGardenDate(_selectedDay)}'),
+          if (garden.tasksOn(_selectedDay).isEmpty)
+            const Text('На обрану дату завдань немає.'),
+          ...garden
+              .tasksOn(_selectedDay)
+              .map((task) => GardenTaskTile(task: task)),
+          if (undated.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Завдання без дати — уточніть дедлайн',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            ...undated.map((task) => GardenTaskTile(task: task)),
+          ],
+          if (kDebugMode &&
+              !kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS)) ...[
+            const SizedBox(height: 24),
+            ExpansionTile(
+              title: const Text('Тестування Firebase (ЛР4)'),
+              children: [
+                TextButton(
+                  onPressed: () {
+                    FirebaseAnalytics.instance.logEvent(
+                      name: 'test_crash_pressed',
+                    );
+                    FirebaseCrashlytics.instance.crash();
+                  },
+                  child: const Text('Crash App'),
+                ),
+                TextButton(
+                  onPressed: () => performGardenAction(
+                    context,
+                    () => FirebaseCrashlytics.instance.recordError(
+                      Exception('Тестова нефатальна помилка'),
+                      StackTrace.current,
+                      fatal: false,
+                    ),
+                    success: 'Нефатальну помилку надіслано',
+                  ),
+                  child: const Text('Send Non-Fatal'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

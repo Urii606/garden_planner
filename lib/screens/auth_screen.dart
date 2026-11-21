@@ -7,8 +7,6 @@ import '../core/widgets/forgot_password_dialog.dart';
 import 'package:provider/provider.dart';
 
 import '../core/providers/auth_state.dart';
-import '../core/providers/garden_state.dart';
-import 'main_navigation_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -31,7 +29,6 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final auth = context.read<AuthState>();
-    final garden = context.read<GardenState>();
     setState(() => _loadingGarden = true);
 
     try {
@@ -50,15 +47,7 @@ class _AuthScreenState extends State<AuthScreen> {
         );
       }
 
-      await garden.loadForUser(auth.currentUser!.uid);
-
-      // Якщо все успішно — переходимо на головний екран
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        );
-      }
+      // The session gate observes Firebase Auth and loads the matching garden.
     } on FirebaseAuthException catch (e) {
       // Обробка помилок (наприклад, невірний пароль)[cite: 15]
       if (mounted) {
@@ -71,13 +60,23 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Не вдалося завантажити дані з пристрою'),
+            content: Text(
+              'Не вдалося завершити авторизацію. Перевірте з’єднання.',
+            ),
           ),
         );
       }
     } finally {
       if (mounted) setState(() => _loadingGarden = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _nameController.dispose();
+    super.dispose();
   }
 
   @override
