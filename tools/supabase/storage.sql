@@ -1,5 +1,5 @@
 -- Preparation only: run manually in your Supabase SQL editor after replacing
--- YOUR_FIREBASE_PROJECT_ID below. No Firebase resource or plan changes.
+-- fb-garden-planer below. No Firebase resource or plan changes.
 begin;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -18,7 +18,7 @@ language sql stable security invoker
 set search_path = ''
 as $$
   select
-    (auth.jwt()->>'aud') = 'YOUR_FIREBASE_PROJECT_ID'
+    (auth.jwt()->>'aud') = 'fb-garden-planer'
     and (auth.jwt()->>'iss') =
         'https://securetoken.google.com/' || (auth.jwt()->>'aud')
     and (auth.jwt()->>'sub') is not null
