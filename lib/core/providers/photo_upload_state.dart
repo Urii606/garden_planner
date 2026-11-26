@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../repositories/photo_repository.dart';
+import '../repositories/supabase_photo_repository.dart';
 
 /// Local to a single photo editor; never replaces the saved photo before the
 /// caller's metadata write succeeds. Retains successful uploads for save retry.
@@ -216,9 +217,16 @@ class PhotoUploadState extends ChangeNotifier {
       if (!current()) {
         if (!committed) await _discardUploaded();
       } else {
+        final uploadError = error is PhotoUploadCleanupException
+            ? error.uploadError
+            : error;
         _error = _saving
             ? 'Фото завантажено, але зміни не збережено. Попереднє фото збережено. '
                   'Спробуйте зберегти ще раз.'
+            : uploadError is SupabasePhotoException
+            ? 'Помилка Supabase Storage (${uploadError.operation}, HTTP ${uploadError.statusCode}'
+                  '${uploadError.code == null ? '' : ', ${uploadError.code}'}). '
+                  'Перевірте налаштування сховища та доступу.'
             : 'Не вдалося завантажити фото. Перевірте з’єднання та спробуйте ще раз.';
       }
       return false;

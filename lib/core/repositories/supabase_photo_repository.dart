@@ -19,9 +19,10 @@ PhotoRepository configuredPhotoRepository() => _configuredRepository ??= () {
 }();
 
 class SupabasePhotoException implements Exception {
-  const SupabasePhotoException(this.operation, this.statusCode);
+  const SupabasePhotoException(this.operation, this.statusCode, {this.code});
   final String operation;
   final int statusCode;
+  final String? code;
 
   // Never include response bodies, JWTs, signed URLs or API keys in logs.
   @override
@@ -178,7 +179,33 @@ class SupabasePhotoRepository implements PhotoRepository, PhotoUrlResolver {
 
   static void _requireSuccess(http.Response response, String operation) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw SupabasePhotoException(operation, response.statusCode);
+      String? code;
+      try {
+        final body = jsonDecode(response.body);
+        if (body is Map) {
+          const knownCodes = {
+            'NoSuchBucket',
+            'InvalidJWT',
+            'InvalidRequest',
+            'AccessDenied',
+            'EntityTooLarge',
+            'InvalidMimeType',
+            'ResourceAlreadyExists',
+            'DatabaseError',
+            'MissingParameter',
+            'unauthorized',
+            'not_found',
+            'already_exists',
+          };
+          if (knownCodes.contains(body['code'])) code = body['code'] as String;
+          if (body['message'] == 'new row violates row-level security policy') {
+            code = 'AccessDenied';
+          }
+        }
+      } on FormatException {
+        // Do not expose arbitrary server responses or credentials.
+      }
+      throw SupabasePhotoException(operation, response.statusCode, code: code);
     }
   }
 

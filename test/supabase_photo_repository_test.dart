@@ -28,6 +28,32 @@ http.Response _signed(http.Request request) => http.Response(
 );
 
 void main() {
+  test(
+    'exposes a known storage error code without leaking response details',
+    () async {
+      final repo = _repository(
+        (request) async => request.method == 'DELETE'
+            ? http.Response('[]', 200)
+            : http.Response(
+                '{"code":"InvalidRequest","message":"private detail"}',
+                400,
+              ),
+      );
+      await expectLater(
+        repo.upload('alice', 'rose', Uint8List(1), 'image/png', (_) {}),
+        throwsA(
+          isA<SupabasePhotoException>()
+              .having((error) => error.code, 'code', 'InvalidRequest')
+              .having(
+                (error) => error.toString(),
+                'description',
+                isNot(contains('private detail')),
+              ),
+        ),
+      );
+    },
+  );
+
   test('private upload, signing, renewal and delete use owner token and exact path', () async {
     final requests = <http.Request>[];
     var tokens = 0;

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:garden_planner/core/providers/photo_upload_state.dart';
 import 'package:garden_planner/core/repositories/photo_repository.dart';
+import 'package:garden_planner/core/repositories/supabase_photo_repository.dart';
 
 const _old = 'users/alice/plants/rose/old.png';
 const _new = 'users/alice/plants/rose/new.png';
@@ -37,6 +38,7 @@ class _Repository implements PhotoRepository {
   final removed = <String>[];
   bool cleanupFails = false;
   Completer<UploadedPhoto>? pendingUpload;
+  Object? uploadError;
 
   @override
   Future<UploadedPhoto> upload(
@@ -47,6 +49,7 @@ class _Repository implements PhotoRepository {
     void Function(double) progress,
   ) async {
     uploads++;
+    if (uploadError case final error?) throw error;
     progress(0.5);
     return pendingUpload == null ? _uploaded : await pendingUpload!.future;
   }
@@ -79,6 +82,20 @@ Future<bool> _confirm(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('shows the underlying Supabase error when cleanup also fails', () async {
+    final repository = _Repository()
+      ..uploadError = const PhotoUploadCleanupException(
+        uploadError: SupabasePhotoException('upload', 403),
+        cleanupError: SupabasePhotoException('delete', 403),
+        path: 'supabase:plant-photos/example',
+      );
+    final state = await _select(repository);
+    addTearDown(state.dispose);
+    expect(await _confirm(state, (_, _) async {}), isFalse);
+    expect(state.error, contains('upload, HTTP 403'));
+    expect(state.warning, isNotNull);
+  });
 
   test('selection waits for confirmation and preserves old file until save commits', () async {
     final repository = _Repository();
