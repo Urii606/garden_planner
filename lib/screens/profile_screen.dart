@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/providers/auth_state.dart';
-import '../core/widgets/custom_field.dart';
-import '../core/widgets/forgot_password_dialog.dart';
-import 'auth_screen.dart';
+import '../core/widgets/password_dialog.dart';
+import '../core/photo_config.dart';
+import '../core/widgets/photo_picker_dialog.dart';
+import '../core/providers/garden_state.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -20,14 +21,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _nameController;
 
   bool _isSaving = false;
-
-  // Набір готових HTTPS-посилань для вибору аватара (вимога ЛР №4)[cite: 15]
-  final List<String> _presetAvatars = [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300',
-    'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300',
-  ];
 
   @override
   void initState() {
@@ -78,291 +71,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // Діалог вибору фото профілю (готові HTTPS-варіанти або власний URL)[cite: 15]
-  void _showAvatarPickerDialog() {
-    final urlController = TextEditingController(
-      text: _authRepo.currentUser?.photoURL ?? '',
-    );
-    String previewUrl = urlController.text;
-    bool isUpdatingPhoto = false;
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> applyPhoto(String url) async {
-            if (!url.startsWith('https://')) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Посилання має починатися з https://'),
-                ),
-              );
-              return;
-            }
-            setDialogState(() => isUpdatingPhoto = true);
-            try {
-              await _authRepo.updatePhotoURL(url.trim());
-              if (mounted && dialogContext.mounted) {
-                setState(() {});
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  const SnackBar(content: Text('Фото профілю оновлено')),
-                );
-              }
-            } catch (e) {
-              if (mounted) {
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  const SnackBar(content: Text('Не вдалося оновити фото')),
-                );
-              }
-            } finally {
-              if (context.mounted) {
-                setDialogState(() => isUpdatingPhoto = false);
-              }
-            }
-          }
-
-          return AlertDialog(
-            title: const Text('Фото профілю'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Попередній перегляд
-                  CircleAvatar(
-                    radius: 40,
-                    backgroundColor: const Color(0xFFD6EAD2),
-                    backgroundImage: previewUrl.startsWith('https://')
-                        ? NetworkImage(previewUrl)
-                        : null,
-                    child: !previewUrl.startsWith('https://')
-                        ? const Icon(
-                            Icons.person,
-                            size: 40,
-                            color: Color(0xFF235D27),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(height: 16),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Оберіть із готових:',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: _presetAvatars.map((url) {
-                      return GestureDetector(
-                        onTap: () {
-                          setDialogState(() {
-                            previewUrl = url;
-                            urlController.text = url;
-                          });
-                        },
-                        child: Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: previewUrl == url
-                                  ? const Color(0xFF2E7D32)
-                                  : Colors.transparent,
-                              width: 2.5,
-                            ),
-                          ),
-                          child: CircleAvatar(
-                            radius: 22,
-                            backgroundImage: NetworkImage(url),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: urlController,
-                    decoration: InputDecoration(
-                      labelText: 'Або вставте HTTPS-посилання',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onChanged: (val) =>
-                        setDialogState(() => previewUrl = val.trim()),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isUpdatingPhoto
-                    ? null
-                    : () => Navigator.pop(dialogContext),
-                child: const Text('Скасувати'),
-              ),
-              ElevatedButton(
-                onPressed: isUpdatingPhoto
-                    ? null
-                    : () => applyPhoto(urlController.text),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E7D32),
-                  foregroundColor: Colors.white,
-                ),
-                child: isUpdatingPhoto
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Обрати'),
-              ),
-            ],
-          );
-        },
-      ),
+  Future<void> _showAvatarPickerDialog() async {
+    final auth = _authRepo;
+    final user = auth.currentUser;
+    if (user == null) return;
+    await PhotoPickerDialog.show(
+      context,
+      uid: user.uid,
+      folder: 'profile',
+      presets: PhotoConfig.avatars,
+      currentUrl: user.photoURL,
+      onSave: (url, _) => auth.updatePhotoURL(url),
     );
   }
 
-  void _showChangePasswordSheet(BuildContext context) {
-    final sheetFormKey = GlobalKey<FormState>();
-    final newPasswordController = TextEditingController();
-    final confirmPasswordController = TextEditingController();
-    bool isLoading = false;
-
-    showModalBottomSheet(
+  Future<void> _showChangePasswordSheet(BuildContext context) async {
+    final changed = await showDialog<bool>(
       context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          Future<void> handleChangePassword() async {
-            if (!sheetFormKey.currentState!.validate()) return;
-
-            setSheetState(() => isLoading = true);
-            try {
-              await _authRepo.updatePassword(
-                newPassword: newPasswordController.text.trim(),
-              );
-
-              if (context.mounted) {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Пароль успішно змінено')),
-                );
-              }
-            } on FirebaseAuthException catch (e) {
-              if (e.code == 'requires-recent-login') {
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Сесія застаріла. Будь ласка, увійдіть в акаунт знову для зміни пароля.',
-                      ),
-                      duration: Duration(seconds: 4),
-                    ),
-                  );
-                  await _authRepo.signOut();
-                  if (context.mounted) {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(builder: (_) => const AuthScreen()),
-                      (route) => false,
-                    );
-                  }
-                }
-              } else {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(e.message ?? 'Не вдалося змінити пароль'),
-                    ),
-                  );
-                }
-              }
-            } finally {
-              if (context.mounted) setSheetState(() => isLoading = false);
-            }
-          }
-
-          return Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-              left: 16,
-              right: 16,
-              top: 24,
-            ),
-            child: Form(
-              key: sheetFormKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Зміна пароля',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  CustomField(
-                    controller: newPasswordController,
-                    label: 'Новий пароль',
-                    icon: Icons.lock_reset,
-                    isPassword: true,
-                    validator: (val) => val == null || val.length < 6
-                        ? 'Пароль має містити щонайменше 6 символів'
-                        : null,
-                  ),
-                  CustomField(
-                    controller: confirmPasswordController,
-                    label: 'Підтвердіть новий пароль',
-                    icon: Icons.check_circle_outline,
-                    isPassword: true,
-                    validator: (val) {
-                      if (val == null || val.isEmpty) {
-                        return 'Підтвердіть пароль';
-                      }
-                      if (val != newPasswordController.text) {
-                        return 'Паролі не збігаються';
-                      }
-                      return null;
-                    },
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: isLoading
-                          ? null
-                          : () {
-                              Navigator.pop(context);
-                              ForgotPasswordDialog.show(context);
-                            },
-                      child: const Text('Забули пароль?'),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ElevatedButton(
-                    onPressed: isLoading ? null : handleChangePassword,
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      backgroundColor: const Color(0xFF2E7D32),
-                      foregroundColor: Colors.white,
-                    ),
-                    child: isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text('Зберегти новий пароль'),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+      barrierDismissible: false,
+      builder: (_) => const PasswordDialog(),
     );
+    if (changed == true && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Пароль успішно змінено')));
+    }
   }
 
   void _logout(BuildContext context) {
@@ -379,13 +112,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextButton(
             onPressed: () async {
               Navigator.pop(dialogContext);
-              await _authRepo.signOut();
-              if (context.mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AuthScreen()),
-                  (route) => false,
-                );
+              final garden = context.read<GardenState>();
+              final auth = _authRepo;
+              try {
+                await auth.signOut();
+                garden.clear();
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Не вдалося вийти. Спробуйте ще раз.'),
+                    ),
+                  );
+                }
               }
             },
             child: const Text('Вийти', style: TextStyle(color: Colors.red)),

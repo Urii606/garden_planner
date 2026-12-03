@@ -68,8 +68,8 @@ class TaskDetailsScreen extends StatelessWidget {
                           'Видалити «${task['title']}»? Цю дію неможливо скасувати.',
                     );
                     if (!confirmed || !context.mounted) return;
-                    garden.removeTask(task);
-                    Navigator.pop(context);
+                    final removed = await garden.removeTask(task);
+                    if (removed && context.mounted) Navigator.pop(context);
                   },
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Видалити завдання'),

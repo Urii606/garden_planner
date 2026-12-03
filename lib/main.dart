@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 
 import 'firebase_options.dart';
-import 'screens/auth_screen.dart';
+import 'screens/session_gate.dart';
+import 'core/providers/photo_state.dart';
 
 import 'package:provider/provider.dart';
 
@@ -13,11 +15,15 @@ import 'core/providers/garden_state.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+  );
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthState()),
         ChangeNotifierProvider(create: (_) => GardenState()),
+        ChangeNotifierProvider(create: (_) => PhotoState()),
       ],
       child: const GardenPlannerApp(),
     ),
@@ -25,7 +31,8 @@ void main() async {
 }
 
 class GardenPlannerApp extends StatelessWidget {
-  const GardenPlannerApp({super.key, this.navigatorObservers});
+  const GardenPlannerApp({super.key, this.navigatorObservers, this.home});
+  final Widget? home;
   final List<NavigatorObserver>? navigatorObservers;
 
   static FirebaseAnalytics analytics = FirebaseAnalytics.instance;
@@ -46,7 +53,7 @@ class GardenPlannerApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const AuthScreen(),
+      home: home ?? const SessionGate(),
     );
   }
 }

@@ -7,11 +7,11 @@ import 'package:garden_planner/screens/plant_details_screen.dart';
 import 'package:garden_planner/screens/plots_screen.dart';
 import 'package:garden_planner/screens/task_details_screen.dart';
 
-import 'support/memory_garden_storage.dart';
+import 'support/test_garden.dart';
 
 void main() {
   late GardenState garden;
-  setUp(() => garden = GardenState(storage: MemoryGardenStorage()));
+  setUp(() async => garden = await createTestGarden());
   tearDown(() => garden.dispose());
 
   Future<void> open(WidgetTester tester, Widget screen) async {

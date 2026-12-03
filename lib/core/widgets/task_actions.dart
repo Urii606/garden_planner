@@ -27,7 +27,7 @@ class TaskActions extends StatelessWidget {
           title: 'Видалити завдання?',
           message: 'Видалити «${task['title']}»? Цю дію неможливо скасувати.',
         );
-        if (confirmed && context.mounted) garden.removeTask(task);
+        if (confirmed && context.mounted) await garden.removeTask(task);
       }
     },
     itemBuilder: (_) => const [

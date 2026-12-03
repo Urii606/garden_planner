@@ -37,4 +37,6 @@ class AuthState extends ChangeNotifier {
   Future<void> updatePassword({required String newPassword}) =>
       _run(() => _repository.updatePassword(newPassword: newPassword));
   Future<void> signOut() => _run(_repository.signOut);
+  Future<void> changePassword({required String currentPassword, required String newPassword}) =>
+    _run(() => _repository.changePassword(currentPassword: currentPassword, newPassword: newPassword));
 }

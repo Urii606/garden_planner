@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:garden_planner/main.dart';
+import 'package:garden_planner/screens/auth_screen.dart';
 import 'package:garden_planner/core/providers/auth_state.dart';
 import 'package:garden_planner/core/providers/garden_state.dart';
 import 'package:garden_planner/core/widgets/plant_editor_sheet.dart';
@@ -9,11 +10,11 @@ import 'package:garden_planner/core/widgets/task_editor_sheet.dart';
 import 'package:garden_planner/screens/plants_screen.dart';
 import 'package:garden_planner/screens/task_details_screen.dart';
 
-import 'support/memory_garden_storage.dart';
+import 'support/test_garden.dart';
 
 void main() {
   late GardenState garden;
-  setUp(() => garden = GardenState(storage: MemoryGardenStorage()));
+  setUp(() async => garden = await createTestGarden());
   tearDown(() => garden.dispose());
 
   Widget withGarden(Widget child) => ChangeNotifierProvider<GardenState>.value(
@@ -30,7 +31,10 @@ void main() {
           ChangeNotifierProvider(create: (_) => AuthState()),
           ChangeNotifierProvider<GardenState>.value(value: garden),
         ],
-        child: const GardenPlannerApp(navigatorObservers: []),
+        child: const GardenPlannerApp(
+          navigatorObservers: [],
+          home: AuthScreen(),
+        ),
       ),
     );
     expect(find.text('Увійти'), findsOneWidget);

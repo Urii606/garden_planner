@@ -44,36 +44,50 @@ class PlotsScreen extends StatelessWidget {
               icon: Icons.description_outlined,
             ),
             const SizedBox(height: 16),
+            if (context.watch<GardenState>().isSaving)
+              const LinearProgressIndicator(),
+            if (context.watch<GardenState>().operationError != null)
+              Text(
+                garden.operationError!,
+                style: const TextStyle(color: Colors.red),
+              ),
             ElevatedButton(
-              onPressed: () {
-                if (name.text.trim().isEmpty) return;
-                if (garden.plots.any(
-                  (other) =>
-                      !identical(other, plot) &&
-                      other['name']!.toLowerCase() ==
-                          name.text.trim().toLowerCase(),
-                )) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Ділянка з такою назвою вже існує'),
-                    ),
-                  );
-                  return;
-                }
-                final values = {
-                  'name': name.text.trim(),
-                  'desc': desc.text.trim(),
-                };
-                if (plot == null) {
-                  garden.addPlot(values);
-                } else {
-                  garden.updatePlot(plot, values);
-                }
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Ділянку успішно створено!')),
-                );
-              },
+              onPressed: context.watch<GardenState>().isSaving
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty) return;
+                      if (garden.plots.any(
+                        (other) =>
+                            !identical(other, plot) &&
+                            other['name']!.toLowerCase() ==
+                                name.text.trim().toLowerCase(),
+                      )) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Ділянка з такою назвою вже існує'),
+                          ),
+                        );
+                        return;
+                      }
+                      final values = {
+                        'name': name.text.trim(),
+                        'desc': desc.text.trim(),
+                      };
+                      final saved = plot == null
+                          ? await garden.addPlot(values)
+                          : await garden.updatePlot(plot, values);
+                      if (!saved || !context.mounted) return;
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            plot == null
+                                ? 'Ділянку створено'
+                                : 'Зміни ділянки збережено',
+                          ),
+                        ),
+                      );
+                    },
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
                 backgroundColor: Colors.green.shade700,
@@ -141,7 +155,9 @@ class PlotsScreen extends StatelessWidget {
                       message:
                           'Видалити «${plot['name']}»? Рослини залишаться без ділянки. Цю дію неможливо скасувати.',
                     );
-                    if (confirmed && context.mounted) garden.removePlot(plot);
+                    if (confirmed && context.mounted) {
+                      await garden.removePlot(plot);
+                    }
                   }
                 },
                 itemBuilder: (context) => [

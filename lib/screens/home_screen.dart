@@ -103,16 +103,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (garden.storageError != null)
-            MaterialBanner(
-              content: Text(garden.storageError!),
-              actions: [
-                TextButton(
-                  onPressed: () => garden.retrySave(),
-                  child: const Text('Повторити'),
-                ),
-              ],
-            ),
           // Привітання
           Container(
             padding: const EdgeInsets.all(20),

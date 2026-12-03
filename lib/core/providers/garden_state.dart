@@ -1,10 +1,15 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import 'dart:convert';
-
-import '../repositories/garden_storage.dart';
 import '../garden_dates.dart';
 import '../garden_validators.dart';
+import '../models/plot.dart';
+import '../models/plant.dart';
+import '../models/garden_task.dart';
+import '../repositories/garden_repository.dart';
+import '../photo_config.dart';
 
 enum PlantSort {
   nameAscending,
@@ -14,154 +19,387 @@ enum PlantSort {
 }
 
 class GardenState extends ChangeNotifier {
-  GardenState({GardenStorage? storage, DateTime Function()? now})
-    : _storage = storage ?? GardenStorage(),
-      _now = now ?? DateTime.now {
-    final types = ['Полив', 'Обрізка', 'Збір врожаю'];
-    for (var i = 0; i < plants.length; i++) {
-      tasks.add({
-        'title': '${types[i]} · ${plants[i]['name']}',
-        'place': plantPlace(plants[i]),
-        'type': types[i],
-        'deadline': GardenDates.encode(_now()),
-        'plant': plants[i],
-        'icon': taskIcon(types[i]),
-        'done': false,
-      });
-    }
-  }
-
-  final GardenStorage _storage;
-  final DateTime Function() _now;
-  bool isLoading = false;
-  String? loadError;
-  bool _disposed = false;
-  PlantSort plantSort = PlantSort.nameAscending;
+  GardenState({GardenRepository? repository})
+    : _repository = repository ?? GardenRepository();
+  final GardenRepository _repository;
+  final List<StreamSubscription> _subscriptions = [];
+  final List<Map<String, String>> plots = [];
+  final List<Map<String, String>> plants = [];
+  final List<Map<String, dynamic>> tasks = [];
+  List<Plot> _plots = [];
+  List<Plant> _plants = [];
+  List<GardenTask> _tasks = [];
+  final Map<String, bool> _pending = {};
+  final Map<String, bool> _cached = {};
   String? _userId;
-  Future<void> _pendingSave = Future.value();
-  String? storageError;
-
-  Future<void> loadForUser(String userId) async {
-    isLoading = true;
-    loadError = null;
-    _notify();
-    try {
-      await _pendingSave;
-      final snapshot = await _storage.load(userId);
-      final defaults = GardenState(now: _now);
-      final loadedPlots = snapshot == null
-          ? defaults.plots
-          : (snapshot['plots'] as List)
-                .map((item) => Map<String, String>.from(item as Map))
-                .toList();
-      final loadedPlants = snapshot == null
-          ? defaults.plants
-          : (snapshot['plants'] as List)
-                .map((item) => Map<String, String>.from(item as Map))
-                .toList();
-      final loadedTasks = snapshot == null
-          ? defaults.tasks
-          : (snapshot['tasks'] as List).map((item) {
-              final task = Map<String, dynamic>.from(item as Map);
-              final index = task.remove('plantIndex') as int?;
-              final hasExplicitLink = task.remove('linkVersion') == 1;
-              final icon = task.remove('iconType') as String?;
-              task['icon'] = switch (icon) {
-                'water' => Icons.water_drop,
-                'cut' => Icons.content_cut,
-                _ => Icons.eco,
-              };
-              if (index != null && index >= 0 && index < loadedPlants.length) {
-                task['plant'] = loadedPlants[index];
-              } else if (!hasExplicitLink) {
-                // У старих прикладах зв'язок існував лише в тексті місця.
-                final name = (task['place'] as String? ?? '')
-                    .split(' · ')
-                    .first;
-                for (final plant in loadedPlants) {
-                  if (plant['name'] == name) {
-                    task['plant'] = plant;
-                    break;
-                  }
-                }
-              }
-              final deadline = GardenDates.parse(task['deadline'] as String?);
-              if (deadline != null) {
-                task['deadline'] = GardenDates.encode(deadline);
-              }
-              return task;
-            }).toList();
-      plots
-        ..clear()
-        ..addAll(loadedPlots);
-      plants
-        ..clear()
-        ..addAll(loadedPlants);
-      tasks
-        ..clear()
-        ..addAll(loadedTasks);
-      for (final plant in plants) {
-        _refreshPlantTasks(plant);
-      }
-      defaults.dispose();
-      query = '';
-      plantSort = PlantSort.nameAscending;
-      storageError = null;
-      _userId = userId;
-    } catch (_) {
-      loadError = 'Не вдалося завантажити дані з пристрою';
-      rethrow;
-    } finally {
-      isLoading = false;
-      _notify();
-    }
-  }
+  int _session = 0;
+  bool _disposed = false;
+  bool isLoading = false;
+  bool isSaving = false;
+  String? loadError;
+  String? operationError;
+  String query = '';
+  PlantSort plantSort = PlantSort.nameAscending;
+  String? get userId => _userId;
+  bool get hasPendingWrites => _pending.values.any((value) => value);
+  bool get isFromCache => _cached.values.any((value) => value);
+  String? get storageError => operationError ?? loadError;
 
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+  Future<void> loadForUser(String uid) async {
+    clear();
+    _userId = uid;
+    final session = _session;
+    isLoading = true;
+    _notify();
+    final firstLoad = Completer<void>();
+    void fail(Object error) {
+      if (session != _session || _disposed) return;
+      isLoading = false;
+      loadError = _message(error);
+      _notify();
+      if (!firstLoad.isCompleted) firstLoad.completeError(error);
+    }
+
+    void receive(
+      String collection,
+      QuerySnapshot<Map<String, dynamic>> snapshot,
+    ) {
+      if (_disposed || session != _session) return;
+      try {
+        if (collection == 'plots') {
+          _plots = snapshot.docs
+              .map((doc) => Plot.fromFirestore(doc.id, doc.data()))
+              .toList();
+        } else if (collection == 'plants') {
+          _plants = snapshot.docs
+              .map((doc) => Plant.fromFirestore(doc.id, doc.data()))
+              .toList();
+        } else {
+          _tasks = snapshot.docs
+              .map((doc) => GardenTask.fromFirestore(doc.id, doc.data()))
+              .toList();
+        }
+        _pending[collection] = snapshot.metadata.hasPendingWrites;
+        _cached[collection] = snapshot.metadata.isFromCache;
+        _rebuild();
+        if (_cached.length == 3) {
+          isLoading = false;
+          loadError = null;
+          if (!firstLoad.isCompleted) firstLoad.complete();
+        }
+        _notify();
+      } catch (error) {
+        fail(error);
+      }
+    }
+
+    void subscribe(
+      String name,
+      Stream<QuerySnapshot<Map<String, dynamic>>> stream,
+    ) {
+      _subscriptions.add(
+        stream.listen((snapshot) => receive(name, snapshot), onError: fail),
+      );
+    }
+
+    // Окремі підписки лишають код простим; Firestore сам кешує та синхронізує записи.
+    subscribe('plots', _repository.watchPlots(uid));
+    subscribe('plants', _repository.watchPlants(uid));
+    subscribe('tasks', _repository.watchTasks(uid));
+    try {
+      await firstLoad.future.timeout(const Duration(seconds: 20));
+    } catch (_) {
+      if (session == _session) {
+        isLoading = false;
+        loadError ??= 'Завантаження триває занадто довго. Перевірте інтернет.';
+        _notify();
+      }
+      rethrow;
+    }
   }
 
-  Future<void> flush() => _pendingSave;
+  void clear() {
+    _session++;
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    _subscriptions.clear();
+    _plots = [];
+    _plants = [];
+    _tasks = [];
+    plots.clear();
+    plants.clear();
+    tasks.clear();
+    _pending.clear();
+    _cached.clear();
+    _userId = null;
+    loadError = null;
+    operationError = null;
+    query = '';
+    plantSort = PlantSort.nameAscending;
+    isLoading = false;
+    isSaving = false;
+    _notify();
+  }
 
-  List<Map<String, dynamic>> tasksForDay(DateTime day) => tasks.where((task) {
-    final deadline = GardenDates.parse(task['deadline'] as String?);
-    return deadline != null && GardenDates.sameDay(deadline, day);
-  }).toList();
+  void _rebuild() {
+    final oldPlots = {for (final item in plots) item['id']!: item};
+    plots.clear();
+    for (final plot in _plots) {
+      final item = oldPlots[plot.id] ?? <String, String>{};
+      item
+        ..clear()
+        ..addAll({'id': plot.id, 'name': plot.name, 'desc': plot.description});
+      plots.add(item);
+    }
+    final plotNames = {for (final plot in _plots) plot.id: plot.name};
+    final oldPlants = {for (final item in plants) item['id']!: item};
+    plants.clear();
+    for (final plant in _plants) {
+      final item = oldPlants[plant.id] ?? <String, String>{};
+      item
+        ..clear()
+        ..addAll({
+          'id': plant.id,
+          'name': plant.name,
+          'species': plant.species,
+          'qty': plant.quantity.toString(),
+          'plotId': plant.plotId ?? '',
+          'plot': plotNames[plant.plotId] ?? '',
+          'date': plant.plantedAt == null
+              ? ''
+              : GardenDates.encode(plant.plantedAt!),
+          'photoUrl':
+              PhotoConfig.resolve(plant.photoUrl, plant.photoPath) ?? '',
+          'photoPath': plant.photoPath ?? '',
+        });
+      plants.add(item);
+    }
+    final plantMaps = {for (final plant in plants) plant['id']!: plant};
+    final oldTasks = {for (final item in tasks) item['id'] as String: item};
+    tasks.clear();
+    for (final task in _tasks) {
+      final item = oldTasks[task.id] ?? <String, dynamic>{};
+      final plant = plantMaps[task.plantId];
+      item
+        ..clear()
+        ..addAll({
+          'id': task.id,
+          'title': task.title,
+          'type': task.type,
+          'deadline': task.dueAt == null ? '' : GardenDates.encode(task.dueAt!),
+          'done': task.done,
+          'plant': plant,
+          'plantId': task.plantId,
+          'place': plant == null ? task.place : plantPlace(plant),
+          'icon': taskIcon(task.type),
+        });
+      tasks.add(item);
+    }
+  }
 
-  List<Map<String, String>> get filteredPlants {
-    final search = query.trim().toLowerCase();
-    final result = plants
+  Future<bool> _run(Future<void> Function(String uid) action) async {
+    if (isSaving || isLoading || _userId == null) return false;
+    final session = _session;
+    final uid = _userId!;
+    isSaving = true;
+    operationError = null;
+    _notify();
+    try {
+      await action(uid);
+      return session == _session;
+    } catch (error) {
+      if (session == _session) operationError = _message(error);
+      return false;
+    } finally {
+      if (session == _session) {
+        isSaving = false;
+        _notify();
+      }
+    }
+  }
+
+  String _message(Object error) {
+    if (error is ArgumentError) return error.message.toString();
+    if (error is FirebaseException) {
+      if (error.code == 'permission-denied') {
+        return 'Немає доступу до даних. Перевірте Firestore Rules.';
+      }
+      if (error.code == 'unavailable') {
+        return 'Сервер недоступний. Перевірте інтернет.';
+      }
+    }
+    return 'Не вдалося виконати дію. Спробуйте ще раз.';
+  }
+
+  Future<void> retrySave() async {
+    if (_userId != null) await loadForUser(_userId!);
+  }
+
+  Plot _plot(Map<String, String> values, String id) {
+    final error = GardenValidators.name(values['name']);
+    if (error != null) throw ArgumentError(error);
+    if (plots.any(
+      (plot) =>
+          plot['id'] != id &&
+          plot['name']!.toLowerCase() == values['name']!.trim().toLowerCase(),
+    )) {
+      throw ArgumentError('Ділянка з такою назвою вже існує');
+    }
+    return Plot(
+      id: id,
+      name: values['name']!.trim(),
+      description: values['desc']?.trim() ?? '',
+    );
+  }
+
+  Plant _plant(Map<String, String> values, String id) {
+    final error =
+        GardenValidators.name(values['name']) ??
+        GardenValidators.quantity(values['qty']) ??
+        GardenValidators.date(values['date']);
+    if (error != null) throw ArgumentError(error);
+    final matching = plots.where((plot) => plot['name'] == values['plot']);
+    return Plant(
+      id: id,
+      name: values['name']!.trim(),
+      species: values['species']?.trim() ?? '',
+      quantity: int.parse(values['qty']!.trim()),
+      plotId: matching.isEmpty ? null : matching.first['id'],
+      plantedAt: GardenDates.parse(values['date']),
+      photoUrl: values['photoUrl']?.isEmpty == true ? null : values['photoUrl'],
+      photoPath: values['photoPath']?.isEmpty == true
+          ? null
+          : values['photoPath'],
+    );
+  }
+
+  GardenTask _task(Map<String, dynamic> values, String id) {
+    final error =
+        GardenValidators.name(values['title'] as String?) ??
+        GardenValidators.date(values['deadline'] as String?, required: true);
+    if (error != null) throw ArgumentError(error);
+    final plant = values['plant'] as Map<String, String>?;
+    return GardenTask(
+      id: id,
+      title: (values['title'] as String).trim(),
+      type: values['type'] as String,
+      plantId: plant?['id'],
+      dueAt: GardenDates.parse(values['deadline'] as String),
+      done: values['done'] == true,
+      place: plant == null
+          ? values['place'] as String? ?? ''
+          : plantPlace(plant),
+    );
+  }
+
+  Future<bool> addPlot(Map<String, String> values) => _run(
+    (uid) => _repository.savePlot(
+      uid,
+      _plot(values, _repository.newId(uid, 'plots')),
+    ),
+  );
+  Future<bool> updatePlot(
+    Map<String, String> plot,
+    Map<String, String> values,
+  ) => _run(
+    (uid) =>
+        _repository.savePlot(uid, _plot({...plot, ...values}, plot['id']!)),
+  );
+  Future<bool> removePlot(Map<String, String> plot) => _run(
+    (uid) => _repository.deletePlot(
+      uid,
+      plot['id']!,
+      plants
+          .where((plant) => plant['plotId'] == plot['id'])
+          .map((plant) => plant['id']!),
+    ),
+  );
+  Future<bool> addPlant(Map<String, String> values) => _run(
+    (uid) => _repository.savePlant(
+      uid,
+      _plant(values, _repository.newId(uid, 'plants')),
+    ),
+  );
+  Future<bool> updatePlant(
+    Map<String, String> plant,
+    Map<String, String> values,
+  ) => _run((uid) async {
+    final next = _plant({...plant, ...values}, plant['id']!);
+    final renamed = _tasks
         .where(
-          (plant) =>
-              plant.values.any((value) => value.toLowerCase().contains(search)),
+          (task) =>
+              task.plantId == next.id &&
+              task.title == '${task.type} · ${plant['name']}',
+        )
+        .map(
+          (task) => GardenTask(
+            id: task.id,
+            title: '${task.type} · ${next.name}',
+            type: task.type,
+            plantId: task.plantId,
+            dueAt: task.dueAt,
+            done: task.done,
+            place: task.place,
+          ),
         )
         .toList();
-    int byName(Map<String, String> a, Map<String, String> b) =>
-        (a['name'] ?? '').toLowerCase().compareTo(
-          (b['name'] ?? '').toLowerCase(),
-        );
-    result.sort((a, b) {
-      final comparison = switch (plantSort) {
-        PlantSort.nameAscending => byName(a, b),
-        PlantSort.nameDescending => byName(b, a),
-        PlantSort.quantityDescending =>
-          (int.tryParse(b['qty'] ?? '') ?? 0).compareTo(
-            int.tryParse(a['qty'] ?? '') ?? 0,
-          ),
-        PlantSort.newestFirst =>
-          (GardenDates.parse(b['date']) ?? DateTime(1900)).compareTo(
-            GardenDates.parse(a['date']) ?? DateTime(1900),
-          ),
-      };
-      return comparison == 0 ? byName(a, b) : comparison;
-    });
-    return result;
+    await _repository.savePlant(uid, next, renamedTasks: renamed);
+  });
+  Future<bool> updatePlantPhoto(
+    Map<String, String> plant,
+    String url,
+    String? path,
+  ) => updatePlant(plant, {'photoUrl': url, 'photoPath': path ?? ''});
+  Future<bool> removePlant(Map<String, String> plant) => _run(
+    (uid) => _repository.deletePlant(
+      uid,
+      plant['id']!,
+      _tasks
+          .where((task) => task.plantId == plant['id'])
+          .map((task) => task.id),
+    ),
+  );
+  Future<bool> addTask(Map<String, dynamic> values) => _run(
+    (uid) => _repository.saveTask(
+      uid,
+      _task(values, _repository.newId(uid, 'tasks')),
+    ),
+  );
+  Future<bool> updateTask(
+    Map<String, dynamic> task,
+    Map<String, dynamic> values,
+  ) => _run(
+    (uid) => _repository.saveTask(
+      uid,
+      _task({...task, ...values}, task['id'] as String),
+    ),
+  );
+  Future<bool> removeTask(Map<String, dynamic> task) =>
+      _run((uid) => _repository.deleteTask(uid, task['id'] as String));
+  Future<bool> toggleTask(Map<String, dynamic> task, bool done) => _run((uid) {
+    final current = _tasks.firstWhere((item) => item.id == task['id']);
+    return _repository.saveTask(
+      uid,
+      GardenTask(
+        id: current.id,
+        title: current.title,
+        type: current.type,
+        plantId: current.plantId,
+        dueAt: current.dueAt,
+        done: done,
+        place: current.place,
+      ),
+    );
+  });
+
+  void setQuery(String value) {
+    query = value;
+    _notify();
   }
 
   void setPlantSort(PlantSort value) {
@@ -169,207 +407,56 @@ class GardenState extends ChangeNotifier {
     _notify();
   }
 
+  List<Map<String, dynamic>> tasksForDay(DateTime day) => tasks.where((task) {
+    final date = GardenDates.parse(task['deadline'] as String?);
+    return date != null &&
+        GardenDates.sameDay(date, day) &&
+        task['done'] != true;
+  }).toList();
+
+  List<Map<String, String>> get filteredPlants {
+    final result = plants
+        .where(
+          (plant) => plant.values.any(
+            (value) => value.toLowerCase().contains(query.trim().toLowerCase()),
+          ),
+        )
+        .toList();
+    int name(Map<String, String> a, Map<String, String> b) =>
+        a['name']!.toLowerCase().compareTo(b['name']!.toLowerCase());
+    result.sort((a, b) {
+      final comparison = switch (plantSort) {
+        PlantSort.nameAscending => name(a, b),
+        PlantSort.nameDescending => name(b, a),
+        PlantSort.quantityDescending => int.parse(
+          b['qty']!,
+        ).compareTo(int.parse(a['qty']!)),
+        PlantSort.newestFirst =>
+          (GardenDates.parse(b['date']) ?? DateTime(1900)).compareTo(
+            GardenDates.parse(a['date']) ?? DateTime(1900),
+          ),
+      };
+      return comparison == 0 ? name(a, b) : comparison;
+    });
+    return result;
+  }
+
   static String plantPlace(Map<String, String> plant) => [
     plant['name'] ?? '',
     plant['plot'] ?? '',
-  ].where((part) => part.isNotEmpty).join(' · ');
-
+  ].where((value) => value.isNotEmpty).join(' · ');
   static IconData taskIcon(String type) => switch (type) {
     'Полив' => Icons.water_drop,
     'Обрізка' => Icons.content_cut,
     _ => Icons.eco,
   };
 
-  void _refreshPlantTasks(Map<String, String> plant, {String? previousName}) {
-    for (final task in tasks.where((task) => identical(task['plant'], plant))) {
-      task['place'] = plantPlace(plant);
-      if (previousName != null &&
-          task['title'] == '${task['type']} · $previousName') {
-        task['title'] = '${task['type']} · ${plant['name']}';
-      }
+  @override
+  void dispose() {
+    _disposed = true;
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
     }
-  }
-
-  Map<String, String> _plantValues(Map<String, String> values) {
-    final error =
-        GardenValidators.name(values['name']) ??
-        GardenValidators.quantity(values['qty']) ??
-        GardenValidators.date(values['date']);
-    if (error != null) throw ArgumentError(error);
-    final date = GardenDates.parse(values['date']);
-    return {
-      ...values,
-      'name': values['name']!.trim(),
-      'qty': int.parse(values['qty']!.trim()).toString(),
-      'date': date == null ? '' : GardenDates.encode(date),
-    };
-  }
-
-  Map<String, dynamic> _taskValues(Map<String, dynamic> values) {
-    final error =
-        GardenValidators.name(values['title'] as String?) ??
-        GardenValidators.date(values['deadline'] as String?, required: true);
-    if (error != null) throw ArgumentError(error);
-    final plant = values['plant'];
-    if (plant != null && !plants.contains(plant)) {
-      throw ArgumentError('Рослину вже видалено');
-    }
-    return {
-      ...values,
-      'title': (values['title'] as String).trim(),
-      'deadline': GardenDates.encode(
-        GardenDates.parse(values['deadline'] as String)!,
-      ),
-      'icon': taskIcon(values['type'] as String? ?? ''),
-      'done': values['done'] ?? false,
-    };
-  }
-
-  void _changed() {
-    _notify();
-    final userId = _userId;
-    if (userId == null) return;
-    final data = jsonEncode({
-      'plots': plots,
-      'plants': plants,
-      'tasks': tasks.map((task) {
-        final copy = Map<String, dynamic>.from(task);
-        final plant = copy.remove('plant');
-        final icon = copy.remove('icon');
-        copy['plantIndex'] = plants.indexWhere(
-          (item) => identical(item, plant),
-        );
-        copy['linkVersion'] = 1;
-        copy['iconType'] = icon == Icons.water_drop
-            ? 'water'
-            : icon == Icons.content_cut
-            ? 'cut'
-            : 'eco';
-        return copy;
-      }).toList(),
-    });
-    _pendingSave = _pendingSave.then((_) async {
-      try {
-        await _storage.save(userId, data);
-        if (storageError != null) {
-          storageError = null;
-          _notify();
-        }
-      } catch (error) {
-        storageError = 'Не вдалося зберегти дані на пристрої';
-        _notify();
-      }
-    });
-  }
-
-  void retrySave() => _changed();
-  String query = '';
-  void setQuery(String value) {
-    query = value;
-    _notify();
-  }
-
-  final List<Map<String, String>> plots = [
-    {'name': 'Теплиця', 'desc': 'Розмір: 3х6м • Помідори, огірки'},
-    {
-      'name': 'Клумба біля входу',
-      'desc': 'Сонячна сторона • Троянди й лаванда',
-    },
-    {'name': 'Грядка №2', 'desc': 'Пряні трави та зелень'},
-  ];
-  final List<Map<String, String>> plants = [
-    {
-      'name': 'Томати Чері',
-      'species': 'Solanum lycopersicum',
-      'plot': 'Теплиця',
-      'qty': '12',
-      'date': '12 квітня 2026 р.',
-    },
-    {
-      'name': 'Лаванда вузьколиста',
-      'species': 'Lavandula angustifolia',
-      'plot': 'Клумба біля входу',
-      'qty': '6',
-      'date': '',
-    },
-    {
-      'name': 'Базилік зелений',
-      'species': 'Ocimum basilicum',
-      'plot': 'Грядка №2',
-      'qty': '8',
-      'date': '',
-    },
-  ];
-  final List<Map<String, dynamic>> tasks = [];
-  void addPlot(Map<String, String> plot) {
-    plots.add(plot);
-    _changed();
-  }
-
-  void updatePlot(Map<String, String> plot, Map<String, String> values) {
-    final oldName = plot['name'];
-    plot.addAll(values);
-    for (final plant in plants) {
-      if (plant['plot'] == oldName) {
-        plant['plot'] = plot['name']!;
-        _refreshPlantTasks(plant);
-      }
-    }
-    _changed();
-  }
-
-  void removePlot(Map<String, String> plot) {
-    for (final plant in plants) {
-      if (plant['plot'] == plot['name']) {
-        plant['plot'] = '';
-        _refreshPlantTasks(plant);
-      }
-    }
-    plots.remove(plot);
-    _changed();
-  }
-
-  void addPlant(Map<String, String> plant) {
-    plant.addAll(_plantValues(plant));
-    plants.add(plant);
-    _changed();
-  }
-
-  void updatePlant(Map<String, String> plant, Map<String, String> values) {
-    final oldName = plant['name'];
-    plant.addAll(_plantValues({...plant, ...values}));
-    _refreshPlantTasks(plant, previousName: oldName);
-    _changed();
-  }
-
-  void removePlant(Map<String, String> plant) {
-    tasks.removeWhere((task) => identical(task['plant'], plant));
-    plants.remove(plant);
-    _changed();
-  }
-
-  void addTask(Map<String, dynamic> task) {
-    task.addAll(_taskValues(task));
-    tasks.add(task);
-    final plant = task['plant'];
-    if (plant is Map<String, String>) _refreshPlantTasks(plant);
-    _changed();
-  }
-
-  void updateTask(Map<String, dynamic> task, Map<String, dynamic> values) {
-    task.addAll(_taskValues({...task, ...values}));
-    final plant = task['plant'];
-    if (plant is Map<String, String>) _refreshPlantTasks(plant);
-    _changed();
-  }
-
-  void removeTask(Map<String, dynamic> task) {
-    tasks.remove(task);
-    _changed();
-  }
-
-  void toggleTask(Map<String, dynamic> task, bool done) {
-    task['done'] = done;
-    _changed();
+    super.dispose();
   }
 }

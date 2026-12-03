@@ -59,7 +59,7 @@ class _PlantEditorSheetState extends State<PlantEditorSheet> {
         : 'Вкажіть назву наявної ділянки';
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final garden = context.read<GardenState>();
     final plot = garden.plots.where((plot) => plot['name'] == _selectedPlot);
@@ -70,12 +70,10 @@ class _PlantEditorSheetState extends State<PlantEditorSheet> {
       'date': _date.text.trim(),
       'plot': plot.isEmpty ? '' : plot.first['name']!,
     };
-    if (widget.plant == null) {
-      garden.addPlant(values);
-    } else {
-      garden.updatePlant(widget.plant!, values);
-    }
-    Navigator.pop(context, true);
+    final saved = widget.plant == null
+        ? await garden.addPlant(values)
+        : await garden.updatePlant(widget.plant!, values);
+    if (saved && mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -151,7 +149,7 @@ class _PlantEditorSheetState extends State<PlantEditorSheet> {
               ),
             ),
             ElevatedButton.icon(
-              onPressed: _save,
+              onPressed: context.watch<GardenState>().isSaving ? null : _save,
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
                 backgroundColor: Colors.green.shade700,
@@ -160,6 +158,13 @@ class _PlantEditorSheetState extends State<PlantEditorSheet> {
               icon: const Icon(Icons.check),
               label: const Text('Зберегти рослину'),
             ),
+            if (context.watch<GardenState>().isSaving)
+              const LinearProgressIndicator(),
+            if (context.watch<GardenState>().operationError != null)
+              Text(
+                context.watch<GardenState>().operationError!,
+                style: const TextStyle(color: Colors.red),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Скасувати'),

@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 
 import '../core/providers/garden_state.dart';
 import '../core/widgets/task_actions.dart';
+import '../core/widgets/photo_picker_dialog.dart';
+import '../core/photo_config.dart';
 import '../core/widgets/confirm_deletion_dialog.dart';
 
 class PlantDetailsScreen extends StatelessWidget {
@@ -37,9 +39,11 @@ class PlantDetailsScreen extends StatelessWidget {
                     'Видалити «${plant['name']}» та всі пов’язані завдання? Цю дію неможливо скасувати.',
               );
               if (!confirmed || !context.mounted) return;
-              garden.removePlant(plant);
+              final removed = await garden.removePlant(plant);
+              if (!removed || !context.mounted) return;
+              final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
+              messenger.showSnackBar(
                 const SnackBar(
                   content: Text('Рослину та її завдання видалено'),
                 ),
@@ -57,7 +61,9 @@ class PlantDetailsScreen extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: Image.network(
-                  'https://images.unsplash.com/photo-1592841200221-a6898f307baa?w=800',
+                  plant['photoUrl']?.isNotEmpty == true
+                      ? plant['photoUrl']!
+                      : PhotoConfig.plants.first,
                   height: 220,
                   width: double.infinity,
                   fit: BoxFit.cover,
@@ -75,13 +81,33 @@ class PlantDetailsScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: ElevatedButton.icon(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Виберіть нове фото з галереї'),
-                    ),
-                  ),
+                  onPressed: garden.userId == null
+                      ? null
+                      : () => PhotoPickerDialog.show(
+                          context,
+                          uid: garden.userId!,
+                          folder: 'plants/${plant['id']}',
+                          presets: PhotoConfig.plants,
+                          currentUrl: plant['photoUrl'],
+                          onSave: (url, path) async {
+                            if (!await garden.updatePlantPhoto(
+                              plant,
+                              url,
+                              path,
+                            )) {
+                              throw Exception(
+                                garden.operationError ??
+                                    'Не вдалося зберегти фото.',
+                              );
+                            }
+                          },
+                        ),
                   icon: const Icon(Icons.photo_camera),
-                  label: const Text('Оновити фото'),
+                  label: Text(
+                    plant['photoUrl']?.isNotEmpty == true
+                        ? 'Оновити фото'
+                        : 'Додати фото',
+                  ),
                 ),
               ),
             ],

@@ -71,7 +71,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final garden = context.read<GardenState>();
     final values = <String, dynamic>{
@@ -84,12 +84,10 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
           : GardenState.plantPlace(_plant!),
       'done': widget.task?['done'] ?? false,
     };
-    if (widget.task == null) {
-      garden.addTask(values);
-    } else {
-      garden.updateTask(widget.task!, values);
-    }
-    Navigator.pop(context, true);
+    final saved = widget.task == null
+        ? await garden.addTask(values)
+        : await garden.updateTask(widget.task!, values);
+    if (saved && mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -180,7 +178,7 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
                 requiredDate: true,
               ),
               ElevatedButton(
-                onPressed: _save,
+                onPressed: garden.isSaving ? null : _save,
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
                   backgroundColor: Colors.green.shade700,
@@ -192,6 +190,12 @@ class _TaskEditorSheetState extends State<TaskEditorSheet> {
                       : 'Зберегти завдання',
                 ),
               ),
+              if (garden.isSaving) const LinearProgressIndicator(),
+              if (garden.operationError != null)
+                Text(
+                  garden.operationError!,
+                  style: const TextStyle(color: Colors.red),
+                ),
             ],
           ),
         ),

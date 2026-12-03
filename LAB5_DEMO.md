@@ -1,5 +1,7 @@
 # Лабораторна №5: що виконано та як демонструвати
 
+Це опис попередньої версії на гілці `feature/lab5`. Актуальна реалізація лабораторної №6 описана в [LAB6_DEMO.md](LAB6_DEMO.md).
+
 ## Що виконано
 
 - Чотири вкладки: головна, ділянки, рослини та профіль.
@@ -30,7 +32,7 @@
 - [AuthState](lib/core/providers/auth_state.dart) і [GardenState](lib/core/providers/garden_state.dart) — стан, методи дій та `notifyListeners()`.
 - [Список рослин](lib/screens/plants_screen.dart) — `ListView.builder` і `context.watch<GardenState>()`.
 - [Форма рослини](lib/core/widgets/plant_editor_sheet.dart) — `Form`, валідація, вибір ділянки та виклики Provider.
-- [Локальне сховище](lib/core/repositories/garden_storage.dart) — `load` / `save`; їх виклики містяться у `GardenState`.
+- Локальне сховище — `lib/core/repositories/garden_storage.dart` у гілці `feature/lab5`; його виклики містилися у `GardenState`.
 
 Для звіту зробити скриншоти вкладок і форм перегляду, створення та редагування кожного типу об’єктів. Додати код двох нових екранів, Provider і сховища з прикладами використання.
 
