@@ -1,247 +1,152 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:garden_planner/core/models/garden_task.dart';
-import 'package:garden_planner/core/models/plant.dart';
-import 'package:garden_planner/core/models/plot.dart';
-import 'package:garden_planner/core/providers/garden_state.dart';
-import 'package:garden_planner/core/widgets/record_forms.dart';
-import 'package:garden_planner/core/widgets/task_actions.dart';
-import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'package:garden_planner/main.dart';
+import 'package:garden_planner/core/providers/auth_state.dart';
+import 'package:garden_planner/core/providers/garden_state.dart';
+import 'package:garden_planner/core/widgets/plant_editor_sheet.dart';
+import 'package:garden_planner/core/widgets/task_editor_sheet.dart';
+import 'package:garden_planner/screens/plants_screen.dart';
+import 'package:garden_planner/screens/task_details_screen.dart';
 
 import 'support/memory_garden_storage.dart';
-import 'support/test_firestore.dart';
-
-Widget testApp(GardenState garden, Widget child) =>
-    ChangeNotifierProvider.value(
-      value: garden,
-      child: MaterialApp(home: Scaffold(body: child)),
-    );
-
-Finder field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
-);
 
 void main() {
-  setUpAll(() => initializeDateFormatting('uk'));
-  late TestFirestore db;
   late GardenState garden;
+  setUp(() => garden = GardenState(storage: MemoryGardenStorage()));
+  tearDown(() => garden.dispose());
 
-  setUp(() {
-    db = TestFirestore();
-    garden = GardenState(firestore: db, storage: MemoryGardenStorage());
-    addTearDown(garden.dispose);
-  });
-
-  Future<void> seedTask() async {
-    await garden.loadForUser('u');
-    await garden.addPlot(const Plot(id: 'plot', name: 'North'));
-    await garden.addPlant(
-      const Plant(id: 'plant', name: 'Tomato', plotId: 'plot'),
-    );
-    await garden.addTask(
-      GardenTask(
-        id: 'task',
-        title: 'Water tomatoes',
-        type: 'Полив',
-        plantId: 'plant',
-        dueAt: DateTime(2026, 4, 12),
-        done: true,
-      ),
-    );
-  }
-
-  testWidgets(
-    'task tile shows linked plant, plot, formatted date and completion',
-    (tester) async {
-      await seedTask();
-      await tester.pumpWidget(
-        testApp(
-          garden,
-          Consumer<GardenState>(
-            builder: (_, state, _) => Column(
-              children: state.tasks
-                  .map((task) => GardenTaskTile(task: task))
-                  .toList(),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Water tomatoes'), findsOneWidget);
-      expect(find.text('Tomato · North\n12.04.2026'), findsOneWidget);
-      expect(find.byIcon(Icons.water_drop), findsOneWidget);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
-      expect(
-        tester.widget<Text>(find.text('Water tomatoes')).style?.decoration,
-        TextDecoration.lineThrough,
-      );
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect((await garden.taskRepository.getById('task'))!.done, isFalse);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
-      expect(
-        tester.widget<Text>(find.text('Water tomatoes')).style?.decoration,
-        isNull,
-      );
-    },
+  Widget withGarden(Widget child) => ChangeNotifierProvider<GardenState>.value(
+    value: garden,
+    child: MaterialApp(home: Scaffold(body: child)),
   );
 
-  testWidgets(
-    'unlinked legacy task shows original place and invalid deadline',
-    (tester) async {
-      const task = GardenTask(
-        id: 'legacy',
-        title: 'Inspect',
-        type: 'Care',
-        legacyData: {'place': 'Old greenhouse', 'deadline': 'after the rain'},
-      );
-      await tester.pumpWidget(
-        testApp(garden, const GardenTaskTile(task: task)),
-      );
-      expect(find.text('Inspect'), findsOneWidget);
-      expect(
-        find.text('Old greenhouse\nНе вказано (after the rain)'),
-        findsOneWidget,
-      );
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('task menu deletes the task and keeps its plant', (tester) async {
-    await seedTask();
-    await tester.pumpWidget(
-      testApp(
-        garden,
-        Consumer<GardenState>(
-          builder: (_, state, _) => Column(
-            children: state.tasks
-                .map((task) => GardenTaskTile(task: task))
-                .toList(),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(PopupMenuButton<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Видалити'));
-    await tester.pumpAndSettle();
-    expect(await garden.taskRepository.getById('task'), isNull);
-    expect(await garden.plantRepository.getById('plant'), isNotNull);
-    expect(find.text('Water tomatoes'), findsNothing);
-    expect(find.text('Завдання видалено'), findsOneWidget);
-  });
-
-  testWidgets('plot form requires a name and saves a typed plot', (
+  testWidgets('App smoke test uses Providers and does not contact Firebase', (
     tester,
   ) async {
-    await garden.loadForUser('u');
     await tester.pumpWidget(
-      testApp(
-        garden,
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showPlotForm(context),
-            child: const Text('Open plot form'),
-          ),
-        ),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AuthState()),
+          ChangeNotifierProvider<GardenState>.value(value: garden),
+        ],
+        child: const GardenPlannerApp(navigatorObservers: []),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open plot form'));
-    await tester.pumpAndSettle();
-    expect(find.text('Додати ділянку'), findsOneWidget);
-    await tester.tap(find.text('Зберегти'));
-    await tester.pumpAndSettle();
-    expect(find.text('Заповніть поле'), findsOneWidget);
-    expect(await garden.plotRepository.getAll(), isEmpty);
-    await tester.enterText(field('Назва'), '  Kitchen garden  ');
-    await tester.enterText(field('Опис / розмір'), '  Sunny  ');
-    await tester.tap(find.text('Зберегти'));
-    await tester.pumpAndSettle();
-    final plot = (await garden.plotRepository.getAll()).single;
-    expect(plot.name, 'Kitchen garden');
-    expect(plot.description, 'Sunny');
-    expect(plot.id, isNotEmpty);
-    expect(find.text('Додати ділянку'), findsNothing);
-    expect(find.text('Зміни збережено у хмарі'), findsOneWidget);
-  });
-
-  testWidgets('editing an undated task keeps it undated after saving', (
-    tester,
-  ) async {
-    await garden.loadForUser('u');
-    const task = GardenTask(
-      id: 'undated',
-      title: 'Inspect later',
-      type: 'Догляд',
-      legacyData: {'deadline': 'after the rain'},
-    );
-    await garden.addTask(task);
-    await tester.pumpWidget(
-      testApp(
-        garden,
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showTaskForm(context, task: task),
-            child: const Text('Edit undated task'),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit undated task'));
-    await tester.pumpAndSettle();
-    expect(find.text('Редагувати завдання'), findsOneWidget);
-    expect(find.text('Не вказано'), findsOneWidget);
-    await tester.enterText(field('Назва'), 'Inspect after the rain');
-    await tester.ensureVisible(find.text('Зберегти'));
-    await tester.tap(find.text('Зберегти'));
-    await tester.pumpAndSettle();
-    final saved = (await garden.taskRepository.getById(task.id))!;
-    expect(saved.toFirestore(), {
-      ...task.toFirestore(),
-      'title': 'Inspect after the rain',
-    });
-    expect(saved.dueAt, isNull);
-    expect(find.text('Редагувати завдання'), findsNothing);
-    expect(find.text('Зміни збережено у хмарі'), findsOneWidget);
+    expect(find.text('Увійти'), findsOneWidget);
+    expect(find.text('Електронна пошта'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'plant form rejects negative quantity and preserves existing record',
+    'Plant form rejects invalid numbers and calendar dates before saving',
     (tester) async {
-      await seedTask();
-      final plant = (await garden.plantRepository.getById('plant'))!;
-      await tester.pumpWidget(
-        testApp(
-          garden,
-          Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showPlantForm(context, plant),
-              child: const Text('Edit plant'),
-            ),
-          ),
-        ),
-      );
+      final count = garden.plants.length;
+      await tester.pumpWidget(withGarden(const PlantEditorSheet()));
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Нова рослина');
+      await tester.enterText(fields.at(2), '-2');
+      await tester.enterText(fields.at(3), '31.02.2026');
+      await tester.ensureVisible(find.text('Зберегти рослину'));
+      await tester.tap(find.text('Зберегти рослину'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Edit plant'));
-      await tester.pumpAndSettle();
-      await tester.enterText(field('Кількість (шт.)'), '-1');
-      await tester.ensureVisible(find.text('Зберегти'));
-      await tester.tap(find.text('Зберегти'));
-      await tester.pumpAndSettle();
-      expect(find.text('Введіть цілу невід’ємну кількість'), findsOneWidget);
-      expect(
-        (await garden.plantRepository.getById('plant'))!.toFirestore(),
-        plant.toFirestore(),
-      );
-      expect(find.text('Редагувати рослину'), findsOneWidget);
-      await tester.tap(find.text('Скасувати'));
-      await tester.pumpAndSettle();
-      expect(find.text('Редагувати рослину'), findsNothing);
+      expect(find.text('Введіть ціле число більше нуля'), findsOneWidget);
+      expect(find.textContaining('Введіть дійсну дату'), findsOneWidget);
+      expect(garden.plants.length, count);
     },
   );
+
+  testWidgets('Plant form creates valid data through Provider', (tester) async {
+    await tester.pumpWidget(
+      withGarden(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => PlantsScreen.showPlantDialog(context),
+            child: const Text('Додати'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Додати'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Нова рослина');
+    await tester.enterText(fields.at(2), '4');
+    await tester.enterText(fields.at(3), '03.12.2026');
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Теплиця').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Зберегти рослину'));
+    await tester.tap(find.text('Зберегти рослину'));
+    await tester.pumpAndSettle();
+    expect(garden.plants.last['date'], '2026-12-03');
+    expect(garden.plants.last['qty'], '4');
+    expect(garden.plants.last['plot'], 'Теплиця');
+    expect(find.text('Рослину додано'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Task form requires a real deadline and saves its plant link', (
+    tester,
+  ) async {
+    final count = garden.tasks.length;
+    await tester.pumpWidget(
+      withGarden(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () =>
+                TaskEditorSheet.show(context, plant: garden.plants.first),
+            child: const Text('Запланувати'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Запланувати'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Створити завдання'));
+    await tester.tap(find.text('Створити завдання'));
+    await tester.pumpAndSettle();
+    expect(find.text('Вкажіть дату виконання'), findsOneWidget);
+    expect(garden.tasks.length, count);
+    await tester.enterText(find.byType(TextFormField).last, '03.12.2026');
+    await tester.ensureVisible(find.text('Створити завдання'));
+    await tester.tap(find.text('Створити завдання'));
+    await tester.pumpAndSettle();
+    expect(garden.tasks.last['deadline'], '2026-12-03');
+    expect(identical(garden.tasks.last['plant'], garden.plants.first), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Task detail view shows its data and updates completion through Provider',
+    (tester) async {
+      final task = garden.tasks.first;
+      await tester.pumpWidget(withGarden(TaskDetailsScreen(task: task)));
+      expect(find.text('Тип роботи'), findsOneWidget);
+      expect(find.text('Дата виконання'), findsOneWidget);
+      expect(find.text('Ще не виконано'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(task['done'], isTrue);
+      expect(find.text('Виконано'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Plant list exposes sorting and updates Provider selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(withGarden(const PlantsScreen()));
+    await tester.tap(find.byTooltip('Сортувати рослини'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('За кількістю: спочатку більше'));
+    await tester.pumpAndSettle();
+    expect(garden.plantSort, PlantSort.quantityDescending);
+    expect(garden.filteredPlants.map((plant) => plant['qty']).toList(), [
+      '12',
+      '8',
+      '6',
+    ]);
+  });
 }

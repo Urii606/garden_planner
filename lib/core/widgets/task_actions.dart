@@ -1,77 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/garden_task.dart';
 import '../providers/garden_state.dart';
-import 'record_forms.dart';
+import '../../screens/task_details_screen.dart';
+import 'task_editor_sheet.dart';
+import 'confirm_deletion_dialog.dart';
 
 class TaskActions extends StatelessWidget {
   const TaskActions({super.key, required this.task});
-  final GardenTask task;
-  @override
-  Widget build(BuildContext context) {
-    final garden = context.watch<GardenState>();
-    return PopupMenuButton<String>(
-      enabled: !garden.isBusy,
-      onSelected: (value) {
-        if (value == 'edit') {
-          showTaskForm(context, task: task);
-        } else {
-          performGardenAction(
-            context,
-            () => garden.removeTask(task.id),
-            success: 'Завдання видалено',
-          );
-        }
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'edit', child: Text('Редагувати')),
-        PopupMenuItem(value: 'delete', child: Text('Видалити')),
-      ],
-    );
-  }
-}
+  final Map<String, dynamic> task;
 
-class GardenTaskTile extends StatelessWidget {
-  const GardenTaskTile({super.key, required this.task});
-  final GardenTask task;
   @override
-  Widget build(BuildContext context) {
-    final garden = context.watch<GardenState>();
-    final icon = switch (task.type) {
-      'Полив' => Icons.water_drop,
-      'Обрізка' => Icons.content_cut,
-      _ => Icons.eco,
-    };
-    return Card(
-      child: ListTile(
-        leading: Icon(icon, color: Colors.green),
-        title: Text(
-          task.title,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            decoration: task.done ? TextDecoration.lineThrough : null,
-          ),
-        ),
-        subtitle: Text(
-          '${garden.taskPlace(task)}\n${formatGardenDate(task.dueAt)}${task.dueAt == null && task.legacyData?['deadline'] != null ? ' (${task.legacyData!['deadline']})' : ''}',
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Checkbox(
-              value: task.done,
-              onChanged: garden.isBusy
-                  ? null
-                  : (value) => performGardenAction(
-                      context,
-                      () => garden.toggleTask(task, value == true),
-                    ),
-            ),
-            TaskActions(task: task),
-          ],
-        ),
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    onSelected: (value) async {
+      if (value == 'view') {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => TaskDetailsScreen(task: task)),
+        );
+      } else if (value == 'edit') {
+        TaskEditorSheet.show(context, task: task);
+      } else if (value == 'delete') {
+        final garden = context.read<GardenState>();
+        final confirmed = await confirmDeletion(
+          context,
+          title: 'Видалити завдання?',
+          message: 'Видалити «${task['title']}»? Цю дію неможливо скасувати.',
+        );
+        if (confirmed && context.mounted) garden.removeTask(task);
+      }
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'view', child: Text('Переглянути')),
+      PopupMenuItem(value: 'edit', child: Text('Редагувати')),
+      PopupMenuItem(
+        value: 'delete',
+        child: Text('Видалити', style: TextStyle(color: Colors.red)),
       ),
-    );
-  }
+    ],
+  );
 }

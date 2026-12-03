@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import '../repositories/auth_repository.dart';
 
 class AuthState extends ChangeNotifier {
-  final AuthRepository _repository = AuthRepository();
+  AuthState({AuthRepository? repository}) : _providedRepository = repository;
+  AuthRepository? _providedRepository;
+  AuthRepository get _repository => _providedRepository ??= AuthRepository();
   bool isLoading = false;
   User? get currentUser => _repository.currentUser;
 

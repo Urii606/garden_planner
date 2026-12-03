@@ -1,65 +1,80 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 
 import '../core/providers/garden_state.dart';
 import '../core/providers/auth_state.dart';
-import '../core/widgets/garden_status.dart';
-import '../core/widgets/record_forms.dart';
 import '../core/widgets/task_actions.dart';
 import 'plot_details_screen.dart';
+import 'task_details_screen.dart';
+import '../core/garden_dates.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  late final Timer _clock;
-  DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
-  DateTime _today = DateUtils.dateOnly(DateTime.now());
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  Timer? _midnightTimer;
+  void _scheduleMidnight() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    _midnightTimer = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now),
+      () {
+        if (mounted) {
+          setState(() {});
+          _scheduleMidnight();
+        }
+      },
+    );
+  }
+
   @override
-  void initState() {
-    super.initState();
-    FirebaseAnalytics.instance.logScreenView(screenName: 'HomeScreen');
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      final now = DateUtils.dateOnly(DateTime.now());
-      if (now != _today) {
-        setState(() {
-          if (_selectedDay == _today) _selectedDay = now;
-          _today = now;
-        });
-      }
-    });
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() {});
+      _scheduleMidnight();
+    }
   }
 
   @override
   void dispose() {
-    _clock.cancel();
+    _midnightTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnight();
+    FirebaseAnalytics.instance.logScreenView(screenName: 'HomeScreen');
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final garden = context.watch<GardenState>();
+    final plots = garden.plots;
+    final today = DateTime.now();
+    final tasks = garden.tasksForDay(today);
     final user = context.watch<AuthState>().currentUser;
-    final name = user?.displayName?.trim().isNotEmpty == true
-        ? user!.displayName!
+    final displayName = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!.trim()
         : 'Користувач';
-    final initials = name
-        .split(RegExp(r'\s+'))
+    final nameParts = displayName.split(RegExp(r'\s+'));
+    final initials = nameParts
         .take(2)
-        .map((s) => s[0])
+        .map((part) => part[0])
         .join()
         .toUpperCase();
-    final undated = garden.tasks.where((task) => task.dueAt == null).toList();
-    final plan = garden.migrationPlan;
+    final photoUrl = user?.photoURL;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -68,10 +83,19 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           CircleAvatar(
-            backgroundImage: user?.photoURL == null
-                ? null
-                : NetworkImage(user!.photoURL!),
-            child: user?.photoURL == null ? Text(initials) : null,
+            backgroundColor: const Color(0xFFD6EAD2),
+            backgroundImage: photoUrl != null && photoUrl.isNotEmpty
+                ? NetworkImage(photoUrl)
+                : null,
+            child: photoUrl == null || photoUrl.isEmpty
+                ? Text(
+                    initials,
+                    style: const TextStyle(
+                      color: Color(0xFF235D27),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  )
+                : null,
           ),
           const SizedBox(width: 16),
         ],
@@ -79,60 +103,17 @@ class _HomeScreenState extends State<HomeScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const GardenStatus(),
-          if (plan != null)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Знайдено локальну копію: ${plan.count} записів',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const Text(
-                      'Перенести її в порожній хмарний сад? Оригінал на пристрої залишиться.',
-                    ),
-                    if (plan.warnings.isNotEmpty)
-                      ExpansionTile(
-                        title: Text(
-                          'Уточнення міграції (${plan.warnings.length})',
-                        ),
-                        children: plan.warnings
-                            .map(
-                              (warning) => Padding(
-                                padding: const EdgeInsets.all(8),
-                                child: Text(warning),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        FilledButton(
-                          onPressed: garden.isBusy
-                              ? null
-                              : () => performGardenAction(
-                                  context,
-                                  garden.migrateLocalData,
-                                  success: 'Локальні дані перенесено. Оригінал збережено.',
-                                ),
-                          child: const Text('Перенести'),
-                        ),
-                        TextButton(
-                          onPressed: garden.isBusy
-                              ? null
-                              : garden.dismissMigration,
-                          child: const Text('Не зараз'),
-                        ),
-                      ],
-                    ),
-                  ],
+          if (garden.storageError != null)
+            MaterialBanner(
+              content: Text(garden.storageError!),
+              actions: [
+                TextButton(
+                  onPressed: () => garden.retrySave(),
+                  child: const Text('Повторити'),
                 ),
-              ),
+              ],
             ),
+          // Привітання
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -141,140 +122,170 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Сьогодні: ${DateFormat('d MMMM yyyy', 'uk').format(_today)}',
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        GardenDates.heading(today),
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Привіт, $displayName 👋',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Text(
-                  'Привіт, $name 👋',
-                  style: const TextStyle(
-                    fontSize: 20,
+                const Icon(Icons.eco, size: 40, color: Colors.green),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          const Text(
+            'Мої ділянки',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 120,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: plots.length,
+              itemBuilder: (context, index) {
+                final plot = plots[index];
+                return Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  margin: const EdgeInsets.only(right: 12),
+                  shape: RoundedRectangleBorder(
+                    side: BorderSide(color: Colors.grey.shade300),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PlotDetailsScreen(plot: plot),
+                      ),
+                    ),
+                    child: Container(
+                      width: 180,
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            plot['name']!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            plot['desc']!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${garden.plants.where((plant) => plant['plot'] == plot['name']).fold<int>(0, (sum, plant) => sum + (int.tryParse(plant['qty'] ?? '') ?? 0))} рослин',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Завдання на сьогодні
+          const Text(
+            'Завдання на сьогодні',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          if (tasks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text('На сьогодні завдань немає'),
+            ),
+          ...List.generate(tasks.length, (index) {
+            final task = tasks[index];
+            final isDone = task['done'] as bool;
+            return Card(
+              elevation: 0,
+              color: isDone ? Colors.grey.shade100 : Colors.white,
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                side: BorderSide(color: Colors.grey.shade200),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    task['icon'] as IconData,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                title: Text(
+                  task['title'] as String,
+                  style: TextStyle(
+                    decoration: isDone ? TextDecoration.lineThrough : null,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text('Мої ділянки', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          if (garden.plots.isEmpty && !garden.isLoading)
-            const Text('Ділянок ще немає. Додайте їх у розділі «Ділянки».'),
-          if (garden.plots.isNotEmpty)
-            SizedBox(
-              height: 135,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: garden.plots
-                    .map(
-                      (plot) => SizedBox(
-                        width: 190,
-                        child: Card(
-                          child: InkWell(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    PlotDetailsScreen(plotId: plot.id),
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    plot.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    plot.description,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    '${garden.plants.where((p) => p.plotId == plot.id).fold<int>(0, (sum, p) => sum + p.quantity)} рослин',
-                                    style: const TextStyle(color: Colors.green),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-          const SizedBox(height: 24),
-          Text(
-            'Завдання на сьогодні',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          if (garden.tasksOn(_today).isEmpty && !garden.isLoading)
-            const Text('На сьогодні завдань немає.'),
-          ...garden.tasksOn(_today).map((task) => GardenTaskTile(task: task)),
-          const SizedBox(height: 24),
-          Text('Календар робіт', style: Theme.of(context).textTheme.titleLarge),
-          CalendarDatePicker(
-            initialDate: _selectedDay,
-            firstDate: DateTime(1900),
-            lastDate: DateTime(2200),
-            onDateChanged: (date) => setState(() => _selectedDay = date),
-          ),
-          Text('Роботи на ${formatGardenDate(_selectedDay)}'),
-          if (garden.tasksOn(_selectedDay).isEmpty)
-            const Text('На обрану дату завдань немає.'),
-          ...garden
-              .tasksOn(_selectedDay)
-              .map((task) => GardenTaskTile(task: task)),
-          if (undated.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Завдання без дати — уточніть дедлайн',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            ...undated.map((task) => GardenTaskTile(task: task)),
-          ],
-          if (kDebugMode &&
-              !kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS)) ...[
-            const SizedBox(height: 24),
-            ExpansionTile(
-              title: const Text('Тестування Firebase (ЛР4)'),
-              children: [
-                TextButton(
-                  onPressed: () {
-                    FirebaseAnalytics.instance.logEvent(
-                      name: 'test_crash_pressed',
-                    );
-                    FirebaseCrashlytics.instance.crash();
-                  },
-                  child: const Text('Crash App'),
+                subtitle: Text(
+                  '${task['place']}\n${GardenDates.display(task['deadline'] as String?)}',
                 ),
-                TextButton(
-                  onPressed: () => performGardenAction(
-                    context,
-                    () => FirebaseCrashlytics.instance.recordError(
-                      Exception('Тестова нефатальна помилка'),
-                      StackTrace.current,
-                      fatal: false,
-                    ),
-                    success: 'Нефатальну помилку надіслано',
+                isThreeLine: true,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TaskDetailsScreen(task: task),
                   ),
-                  child: const Text('Send Non-Fatal'),
                 ),
-              ],
-            ),
-          ],
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: isDone,
+                      onChanged: (val) => garden.toggleTask(task, val == true),
+                    ),
+                    TaskActions(task: task),
+                  ],
+                ),
+              ),
+            );
+          }),
         ],
       ),
     );

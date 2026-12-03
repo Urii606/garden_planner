@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/providers/auth_state.dart';
 import '../core/widgets/custom_field.dart';
 import '../core/widgets/forgot_password_dialog.dart';
+import 'auth_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -265,6 +266,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   );
                   await _authRepo.signOut();
+                  if (context.mounted) {
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AuthScreen()),
+                      (route) => false,
+                    );
+                  }
                 }
               } else {
                 if (context.mounted) {
@@ -371,14 +379,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextButton(
             onPressed: () async {
               Navigator.pop(dialogContext);
-              try {
-                await _authRepo.signOut();
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Не вдалося вийти: $error')),
-                  );
-                }
+              await _authRepo.signOut();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AuthScreen()),
+                  (route) => false,
+                );
               }
             },
             child: const Text('Вийти', style: TextStyle(color: Colors.red)),
