@@ -37,6 +37,7 @@ jobs:
 
       - name: Distribute dev APK to Firebase
         if: github.event_name != 'pull_request'
+        shell: bash
         env:
           FIREBASE_CREDENTIALS: ${{ secrets.FIREBASE_APP_DISTRIBUTION_CREDENTIALS }}
           FIREBASE_TESTER_GROUP: ${{ vars.FIREBASE_TESTER_GROUP }}
@@ -51,8 +52,9 @@ jobs:
           unset FIREBASE_CREDENTIALS
           export GOOGLE_APPLICATION_CREDENTIALS="$credentials_file"
           app_id="$(jq -er '.client[] | select(.client_info.android_client_info.package_name == "com.example.garden_planner") | .client_info.mobilesdk_app_id' android/app/google-services.json)"
-          npx --yes firebase-tools appdistribution:distribute \
+          npx --yes firebase-tools@15.35.0 appdistribution:distribute \
             build/app/outputs/flutter-apk/app-dev-debug.apk \
             --app "$app_id" \
             --groups "$FIREBASE_TESTER_GROUP" \
-            --release-notes "GitHub Actions run $GITHUB_RUN_NUMBER ($GITHUB_SHA)"
+            --release-notes "GitHub Actions run $GITHUB_RUN_NUMBER ($GITHUB_SHA)" 2>&1 \
+            | sed '/app-binary-downloads/d'
