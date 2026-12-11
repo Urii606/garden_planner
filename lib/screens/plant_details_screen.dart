@@ -24,6 +24,16 @@ class PlantDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final garden = context.watch<GardenState>();
+    final route = ModalRoute.of(context);
+    if (garden.isSaving &&
+        !garden.plants.any((item) => item['id'] == plant['id'])) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && route?.isCurrent == true &&
+            !garden.plants.any((item) => item['id'] == plant['id'])) {
+          Navigator.of(context).pop();
+        }
+      });
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Картка рослини'),
@@ -31,7 +41,7 @@ class PlantDetailsScreen extends StatelessWidget {
           IconButton(icon: const Icon(Icons.edit_outlined), onPressed: onEdit),
           IconButton(
             icon: const Icon(Icons.delete_outline, color: Colors.red),
-            onPressed: () async {
+            onPressed: garden.isSaving ? null : () async {
               final confirmed = await confirmDeletion(
                 context,
                 title: 'Видалити рослину?',
@@ -40,8 +50,15 @@ class PlantDetailsScreen extends StatelessWidget {
               );
               if (!confirmed || !context.mounted) return;
               final removed = await garden.removePlant(plant);
-              if (!removed || !context.mounted) return;
+              if (!context.mounted || route?.isCurrent != true) return;
               final messenger = ScaffoldMessenger.of(context);
+              if (!removed) {
+                final error = garden.operationError;
+                if (error != null) {
+                  messenger.showSnackBar(SnackBar(content: Text(error)));
+                }
+                return;
+              }
               Navigator.pop(context);
               messenger.showSnackBar(
                 const SnackBar(

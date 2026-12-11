@@ -12,10 +12,10 @@ class PhotoConfig {
   }
 
   static const plants = [
-    'https://images.unsplash.com/photo-1592841200221-a6898f307baa?w=800',
-    'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=800',
-    'https://images.unsplash.com/photo-1463320726281-696a485928c7?w=800',
-    'https://images.unsplash.com/photo-1459411552884-841db9b3cc2a?w=800',
+    'https://images.unsplash.com/photo-1724605948220-ed4db553972d?w=800',
+    'https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?w=800',
+    'https://images.unsplash.com/photo-1757892797773-dd669db9af90?w=800',
+    'https://newfs.s3.amazonaws.com/taxon-images-1000s1000/Lamiaceae/ocimum-basilicum-le-kstarr3.jpg',
   ];
   static const avatars = [
     'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',

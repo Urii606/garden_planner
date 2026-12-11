@@ -409,9 +409,7 @@ class GardenState extends ChangeNotifier {
 
   List<Map<String, dynamic>> tasksForDay(DateTime day) => tasks.where((task) {
     final date = GardenDates.parse(task['deadline'] as String?);
-    return date != null &&
-        GardenDates.sameDay(date, day) &&
-        task['done'] != true;
+    return date != null && GardenDates.sameDay(date, day);
   }).toList();
 
   List<Map<String, String>> get filteredPlants {

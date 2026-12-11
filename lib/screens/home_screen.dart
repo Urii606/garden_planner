@@ -235,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: ListTile(
+                textColor: isDone ? theme.colorScheme.onSurfaceVariant : null,
                 leading: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -243,7 +244,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   child: Icon(
                     task['icon'] as IconData,
-                    color: theme.colorScheme.primary,
+                    color: isDone
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.primary,
                   ),
                 ),
                 title: Text(
