@@ -124,12 +124,17 @@ void main() {
     expect(data['photoUrl'], 'https://example.com/photo.jpg');
   });
 
-  test('today contains only planned tasks for the selected date', () async {
+  test('today keeps completed tasks so they can be reopened', () async {
     final day = DateTime(2026, 12, 31);
     expect(garden.tasksForDay(day).length, 3);
     expect(await garden.toggleTask(garden.tasks.first, true), isTrue);
     await sync();
-    expect(garden.tasksForDay(day).length, 2);
+    final today = garden.tasksForDay(day);
+    expect(today.length, 3);
+    final completed = today.singleWhere((task) => task['done'] == true);
+    expect(await garden.toggleTask(completed, false), isTrue);
+    await sync();
+    expect(garden.tasksForDay(day).every((task) => task['done'] == false), isTrue);
     expect(garden.tasksForDay(DateTime(2027, 1, 1)), isEmpty);
   });
 
